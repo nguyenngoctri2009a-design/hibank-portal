@@ -404,6 +404,7 @@
       box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
     }
   .account-card header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.account-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:18px 0}.account-fields dt{font-size:12px;color:#64748b}.account-fields dd{margin-top:5px;font-weight:750;overflow-wrap:anywhere;white-space:pre-wrap}.account-actions{display:flex;gap:8px;flex-wrap:wrap}.account-recipients{border-top:1px solid #e2e8f0;margin-top:18px;padding-top:18px}.recipient-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:10px;margin-top:14px}.recipient-form label{font-size:12px;font-weight:700;display:grid;gap:6px}.recipient-list{font-size:13px;color:#475569;margin-top:12px}.recipient-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;overflow-wrap:anywhere}@media(max-width:600px){.t1-card{padding:18px 14px}.t1-card-header{flex-wrap:wrap;gap:12px}}
+  .account-card{display:block;padding:0;overflow:hidden}.account-card>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;list-style:none;font-size:15px;font-weight:800;cursor:pointer;overflow-wrap:anywhere}.account-card>summary::-webkit-details-marker{display:none}.account-card>summary::after{content:'⌄';color:#64748b;flex-shrink:0;transition:transform .15s}.account-card[open]>summary::after{transform:rotate(180deg)}.account-card>summary:focus-visible{outline:3px solid #0284c7;outline-offset:-3px;border-radius:18px}.account-details{padding:0 20px 20px}
   </style>
 </head>
 <body class="t1-theme">
@@ -529,7 +530,7 @@
       </div>
 
       <p style="color: var(--t1-text-muted); font-size: 13.5px; margin-bottom: 16px;">
-        Toàn bộ thông tin tài khoản đã khởi tạo hiển thị đầy đủ bên dưới. Nhấn <strong>"📋 Gửi Khách"</strong> để copy toàn bộ thông tin đăng nhập và link cổng thành viên.
+        Bấm vào tên chủ tài khoản để mở thông tin, sao chép hoặc quản lý STK riêng. Bấm lại để thu gọn.
       </p>
 
       <!-- LƯỚI THẺ CARD TÀI KHOẢN TRỰC QUAN T1 -->
@@ -818,16 +819,19 @@
         document.getElementById('badge-total-acc').textContent = accountItems.length;
         document.getElementById('kpi-total-bal').textContent = accountItems.reduce((sum, a) => sum + a.balance, 0).toLocaleString('vi-VN') + ' VND';
         const grid = document.getElementById('accounts-cards-grid');
+        const openAccountKeys = new Set(Array.from(grid.querySelectorAll('.account-card[open]'), card => card.dataset.accountKey));
         grid.innerHTML = '';
         if (!accountItems.length) { grid.textContent = 'Chưa có tài khoản. Hãy tạo tài khoản mới bên dưới.'; return; }
         accountItems.forEach((a, index) => {
-          const card = document.createElement('article'); card.className = 't1-kpi-card account-card'; card.dataset.accountIndex = index;
+          const card = document.createElement('details'); card.className = 't1-kpi-card account-card'; card.dataset.accountIndex = index;
+          card.dataset.accountKey = a.key;
+          card.open = openAccountKeys.has(a.key);
           const field = (label, value) => '<div><dt>' + label + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
-          card.innerHTML = '<header><h3>' + escapeHtml(a.username) + '</h3><span class="t1-pill t1-pill-active">Tài khoản riêng</span></header>' +
+          card.innerHTML = '<summary>' + escapeHtml(a.name || a.username) + '</summary><div class="account-details">' +
             '<dl class="account-fields">' + field('Tên đăng nhập', a.username) + field('Mật khẩu', a.password) + field('PIN', a.pin) + field('Số dư (VND)', a.balance.toLocaleString('vi-VN')) + field('Số tài khoản', a.number) + field('Chủ tài khoản', a.name) + field('Số điện thoại', a.phone) + '</dl>' +
             '<div class="account-actions"></div><section class="account-recipients"><h4>STK và tên riêng của acc này</h4><div class="recipient-list"></div>' +
             '<form class="recipient-form"><label>Ngân hàng<select name="recipient-bank" class="t1-select">' + ['MB','VCB','TCB','ACB','BIDV','VPB','VIB','TPB','AGR','CTG','STB','SHB','MSB','HDB','OCB','LPB'].map(b => '<option>' + b + '</option>').join('') + '</select></label>' +
-            '<label>Số tài khoản<input name="recipient-number" class="t1-input" inputmode="numeric" pattern="[0-9]+" required></label><label>Tên riêng<input name="recipient-name" class="t1-input" required></label><button class="t1-btn t1-btn-primary">+ Thêm STK vào acc này</button></form></section>';
+            '<label>Số tài khoản<input name="recipient-number" class="t1-input" inputmode="numeric" pattern="[0-9]+" required></label><label>Tên riêng<input name="recipient-name" class="t1-input" required></label><button class="t1-btn t1-btn-primary">+ Thêm STK vào acc này</button></form></section></div>';
           const actions = card.querySelector('.account-actions');
           for (const [label, handler] of [['Sao chép', () => copyClientInfo(a.key)], ['Sửa', () => openEditAccountModal(a.key)], ['Số dư', () => promptUpdateBalance(a.key, a.balance)], ['Cộng tiền', () => openDepositModal(a.key)], ['Xóa acc', () => deleteAccount(a.key)]]) {
             const button = document.createElement('button'); button.className = 't1-btn t1-btn-secondary'; button.textContent = label; button.onclick = handler; actions.append(button);
