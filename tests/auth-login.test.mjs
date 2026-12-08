@@ -16,13 +16,13 @@ function apiContext(source, db, options = {}) {
   const calls = [];
   const context = vm.createContext({ randomBytes, createHash, console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
-    if (options.failed) return { ok: false, status: 503 };
+    if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
     let parent = db;
     for (const key of parts.slice(0, -1)) { if (method !== 'GET') parent[key] ||= {}; parent = parent?.[key]; }
     const key = parts.at(-1);
     if (method === 'PUT') parent[key] = JSON.parse(init.body);
-    if (method === 'PATCH') Object.assign(parent[key], JSON.parse(init.body));
+    if (method === 'PATCH') { for (const [updateKey, value] of Object.entries(JSON.parse(init.body))) { let target = parent[key]; const path = updateKey.split('/'); for (const segment of path.slice(0, -1)) target = target[segment] ||= {}; target[path.at(-1)] = value; } }
     if (method === 'DELETE') delete parent[key];
     return { ok: true, status: 200, json: async () => structuredClone(parts.length ? parent?.[key] ?? null : db) };
   } });
@@ -220,8 +220,8 @@ test('late lookup response from A cannot appear in B log or result', async () =>
 test('history returns recorded IN/OUT entries with original balances and stable IDs', async () => {
   const db = defaultDb();
   db.alice.transactions = {
-    first: { type: 'IN', amount: 1000, balance: 1000, createdAt: '2026-12-01T01:00:00Z', description: 'credit' },
-    second: { type: 'OUT', amount: 1000, balance: 0, createdAt: '2026-12-02T01:00:00Z', receiverName: 'ALICE RECIPIENT', receiverAccount: '0777', description: 'debit' }
+    first: { accountNumber: '123456', type: 'IN', amount: 1000, balance: 1000, createdAt: '2026-12-01T01:00:00Z', description: 'credit' },
+    second: { accountNumber: '123456', type: 'OUT', amount: 1000, balance: 0, createdAt: '2026-12-02T01:00:00Z', receiverName: 'ALICE RECIPIENT', receiverAccount: '0777', description: 'debit' }
   };
   db.bob.transactions = { other: { type: 'IN', amount: 999, balance: 999 } };
   const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
@@ -261,4 +261,52 @@ test('old account history cannot render after switching account', async () => {
   vm.runInContext("memberLogout(); currentSession = { username: 'bob', token: 'session-b' };", context);
   finish({ ok: true, status: 200, json: async () => ({ success: true, transactions: [{ id: 'alice-tx', type: 'OUT', amount: 10 }] }) });
   await pending; assert.equal(getElementById('transactions-list').children.length, 0);
+});
+
+test('copied legacy history is filtered by its original account instead of relabeled', async () => {
+  const db = defaultDb();
+  db.alice.transactions = {
+    own: { accountNumber: '123456', type: 'IN', amount: 10, balance: 10 },
+    copied: { accountNumber: '999999', type: 'OUT', amount: 20, balance: 480 },
+    tagged: { ownerAccountId: 'bob', accountNumber: '123456', type: 'IN', amount: 30 },
+    unassigned: { type: 'IN', amount: 40 },
+    init: { id: 'TXN-INIT-bob', type: 'IN', amount: 50 }
+  };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(txSource, db), {}, {}, { authorization: 'Bearer ' + login.data.token }, 'GET');
+  assert.equal(result.data.transactions.length, 1);
+  assert.equal(result.data.transactions[0].id, 'own');
+  assert.equal(result.data.transactions[0].ownerAccountId, 'alice');
+  assert.equal(db.alice.transactions.copied.accountNumber, '999999');
+});
+
+test('successful sender update writes balance and history only within that owner', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const api = apiContext(transferSource, db);
+  const result = await invoke(api, { sender_account: 'alice', receiver_account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+  assert.equal(result.statusCode, 200); assert.equal(db.alice.balance, 900); assert.equal(db.bob.balance, 500);
+  const records = Object.values(db.alice.transactions);
+  assert.equal(records.length, 1); assert.equal(records[0].ownerAccountId, 'alice'); assert.equal(records[0].balance, 900);
+  const writes = api.calls.filter(call => call.method !== 'GET'); assert.equal(writes.length, 1); assert.ok(writes[0].url.endsWith('/alice.json'));
+  assert.equal(db.balance, undefined); assert.equal(db.mbbank.balance, undefined);
+});
+test('failed transaction write is not returned as a completed transfer', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(transferSource, db, { failWrites: true }), { sender_account: 'alice', receiver_account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+  assert.equal(result.statusCode, 503); assert.equal(result.data.success, false); assert.equal(db.alice.balance, 1000); assert.equal(db.alice.transactions, undefined);
+});
+test('negative and fractional amounts cannot alter a balance', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  for (const amount of [-100, 0, 1.5]) {
+    const result = await invoke(apiContext(transferSource, db), { sender_account: 'alice', receiver_account_number: '0777', amount, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+    assert.equal(result.statusCode, 400); assert.equal(db.alice.balance, 1000);
+  }
+});
+test('new account cannot reuse an existing account number', async () => {
+  const db = defaultDb();
+  const result = await invoke(apiContext(dispatchSource, db), { action: 'save_account', username: 'charlie', accountNumber: '123456', password: '123456', otp: '000123', balance: 0 }, {}, { 'x-admin-key': '2009' });
+  assert.equal(result.statusCode, 409); assert.equal(db.charlie, undefined);
 });

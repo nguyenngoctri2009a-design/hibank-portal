@@ -111,5 +111,8 @@
       "source": "/api/vietQr",
       "destination": "/api/vietqr-bank-all"
     }
-  ]
+  ],
+  "buildCommand": "pnpm run build",
+  "outputDirectory": "public",
+  "framework": null
 }

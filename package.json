@@ -1,0 +1,19 @@
+{
+  "name": "account-portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

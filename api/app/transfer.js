@@ -156,6 +156,7 @@ export default async function handler(req, res) {
     req.query?.sotien || 
     0
   );
+  if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ success: false, message: 'Số tiền phải là số nguyên dương' });
   if (amount > senderBal) {
     return res.status(400).json({
       success: false,
@@ -187,16 +188,6 @@ export default async function handler(req, res) {
     updatedAt: new Date().toISOString()
   };
 
-  try {
-    await Promise.all([
-      fetch(`${FIREBASE_BASE}/${folder}.json`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patchData)
-      })
-    ]);
-  } catch (e) {}
-
   const targetAcc = String(
     body.recipient_account || 
     body.recipientAccount || 
@@ -211,8 +202,9 @@ export default async function handler(req, res) {
     b.receiver_account_number || 
     b.receiver_account || 
     b.account_number || 
-    '0987654321'
+    ''
   ).trim();
+  if (!/^\d+$/.test(targetAcc)) return res.status(400).json({ success: false, message: 'Nhập đúng số tài khoản người nhận' });
   const customReceiver = body.recipient_name || body.recipientName || body.receiver_name || body.receiverName || body.beneficiary_name || body.account_name || b.recipient_name || b.recipientName || b.receiver_name;
   const bankCode = body.bank_code || body.bankCode || body.bank_code_id || b.bank_code || b.bankCode || 'MB';
   const receiverName = await resolveRecipient(targetAcc, customReceiver, bankCode, senderAcc);
@@ -221,6 +213,8 @@ export default async function handler(req, res) {
   const desc = body.note || body.description || body.noi_dung || body.remark || b.note || b.description || b.noi_dung || b.remark || `${senderName} chuyen tien cho ${receiverName}`;
 
   const txnRecord = {
+    ownerAccountId: folder,
+    ownerAccountNumber: String(senderNum),
     id: txnId,
     transaction_id: txnId,
     transactionId: txnId,
@@ -272,14 +266,14 @@ export default async function handler(req, res) {
     transactionDate: new Date().toISOString()
   };
 
-  // 4. LƯU BÁO CÁO GIAO DỊCH DUY NHẤT VÀO /<TK>/transactions TRÊN FIREBASE
+  // Commit this owner's balance and history in one database update.
   try {
-    await fetch(`${FIREBASE_BASE}/${folder}/transactions.json`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(txnRecord)
+    const saved = await fetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...patchData, ['transactions/' + txnId]: txnRecord })
     });
-  } catch (e) {}
+    if (!saved.ok) throw new Error('Database write rejected');
+  } catch { return res.status(503).json({ success: false, message: 'Không cập nhật được giao dịch. Vui lòng thử lại.' }); }
 
   return res.status(200).json({
     success: true,

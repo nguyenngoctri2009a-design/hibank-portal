@@ -13,7 +13,15 @@ function getStoredTransactions(acc, folder) {
   const number = String(acc.STK || acc.accountNumber || acc.stk || folder);
   const records = acc.transactions;
   if (!records || typeof records !== 'object') return [];
-  return Object.entries(records).filter(([, item]) => item && typeof item === 'object')
+  return Object.entries(records).filter(([key, item]) => {
+    if (!item || typeof item !== 'object') return false;
+    // Do not relabel copied legacy history as belonging to the current account.
+    if (item.ownerAccountId) return String(item.ownerAccountId) === String(folder);
+    const originalNumber = item.ownerAccountNumber ?? item.accountNumber ?? item.account_number ?? item.stk ?? item.so_tai_khoan;
+    if (originalNumber !== undefined && originalNumber !== null && String(originalNumber) !== '') return String(originalNumber) === number;
+    const id = String(item.id || key);
+    return id === 'TXN-INIT-' + folder;
+  })
     .map(([key, item]) => {
       const id = String(item.id || item.transaction_id || item.transactionId || item.trans_id || key);
       const type = String(item.type || item.transaction_type || item.transactionType || 'UNKNOWN').toUpperCase();
@@ -26,7 +34,7 @@ function getStoredTransactions(acc, folder) {
       const counterpartyAccount = String(item.counterparty_account || item.counterpartyAccount || (type === 'IN' ? item.senderAccount || item.sender_account : item.receiverAccount || item.receiver_account) || '');
       const bank = String(item.counterparty_bank || item.counterpartyBank || item.bankCode || item.bank_code || '');
       return { id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
-        accountNumber: number, account_number: number, stk: number, so_tai_khoan: number,
+        ownerAccountId: folder, ownerAccountNumber: number, accountNumber: number, account_number: number, stk: number, so_tai_khoan: number,
         type, transaction_type: type, transactionType: type, amount, so_tien: amount, soTien: amount,
         balance: Number.isFinite(balance) ? balance : null, new_balance: Number.isFinite(balance) ? balance : null,
         account_balance: Number.isFinite(balance) ? balance : null,

@@ -1,0 +1,19 @@
+import { build } from 'esbuild';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import path from 'node:path';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+await mkdir(path.join(root, '.build'), { recursive: true });
+await mkdir(path.join(root, 'public'), { recursive: true });
+await build({ entryPoints: [path.join(root, 'src/pages.tsx')], bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', outfile: path.join(root, '.build/pages.mjs') });
+const { MemberPage, AdminPage } = await import(pathToFileURL(path.join(root, '.build/pages.mjs')).href + '?build=' + Date.now());
+const css = await readFile(path.join(root, 'src/portal.css'), 'utf8');
+const ui = await readFile(path.join(root, 'src/ui-runtime.js'), 'utf8');
+for (const [file, component, runtimeFile] of [['index.html', MemberPage, 'member-runtime.js'], ['admin.html', AdminPage, 'admin-runtime.js']]) {
+  const runtime = (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + '\n' + ui;
+  const html = '<!DOCTYPE html>\n' + renderToStaticMarkup(component({ css, runtime })) + '\n';
+  await writeFile(path.join(root, file), html);
+  await writeFile(path.join(root, 'public', file), html);
+  console.log('Built ' + file);
+}

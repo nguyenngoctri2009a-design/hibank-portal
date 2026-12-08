@@ -101,7 +101,7 @@ export default async function handler(req, res) {
     if (!accKey) {
       return res.status(400).json({ success: false, code: 400, message: 'Vui lòng chọn tài khoản nhận tiền' });
     }
-    if (!Number.isFinite(addAmount) || addAmount <= 0) {
+    if (!Number.isSafeInteger(addAmount) || addAmount <= 0) {
       return res.status(400).json({ success: false, code: 400, message: 'Số tiền cộng vào tài khoản phải lớn hơn 0 VND' });
     }
 
@@ -135,6 +135,8 @@ export default async function handler(req, res) {
       const now = new Date();
       const txnId = `TXN-${now.getTime()}`;
       const txnRecord = {
+        ownerAccountId: folder,
+        ownerAccountNumber: String(acc.STK || acc.accountNumber || folder),
         id: txnId,
         transaction_id: txnId,
         transactionId: txnId,
@@ -187,18 +189,11 @@ export default async function handler(req, res) {
         transactionDate: now.toISOString()
       };
 
-      await Promise.all([
-        firebaseFetch(`${FIREBASE_BASE}/${folder}.json`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patchData)
-        }),
-        firebaseFetch(`${FIREBASE_BASE}/${folder}/transactions/${txnId}.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(txnRecord)
-        })
-      ]);
+      const updates = { ...patchData };
+      updates['transactions/' + txnId] = txnRecord;
+      await firebaseFetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates)
+      });
 
       return res.status(200).json({
         success: true,
@@ -223,7 +218,7 @@ export default async function handler(req, res) {
     const accKey = String(rawKey).trim();
     const newBal = Number(body.balance !== undefined ? body.balance : (body.tien !== undefined ? body.tien : body.TIEN));
 
-    if (!accKey || !Number.isFinite(newBal) || newBal < 0) {
+    if (!accKey || !Number.isSafeInteger(newBal) || newBal < 0) {
       return res.status(400).json({ success: false, code: 400, message: 'Tài khoản hoặc số dư không hợp lệ' });
     }
 
@@ -249,6 +244,8 @@ export default async function handler(req, res) {
       const now = new Date();
       const txnId = `TXN-${now.getTime()}`;
       const txnRecord = {
+        ownerAccountId: folder,
+        ownerAccountNumber: String(acc.STK || acc.accountNumber || folder),
         id: txnId,
         transaction_id: txnId,
         transactionId: txnId,
@@ -307,18 +304,11 @@ export default async function handler(req, res) {
         transactionDate: now.toISOString()
       };
 
-      await Promise.all([
-        firebaseFetch(`${FIREBASE_BASE}/${folder}.json`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(patchData)
-        }),
-        diff !== 0 ? firebaseFetch(`${FIREBASE_BASE}/${folder}/transactions/${txnId}.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(txnRecord)
-        }) : Promise.resolve()
-      ]);
+      const updates = { ...patchData };
+      if (diff !== 0) updates['transactions/' + txnId] = txnRecord;
+      await firebaseFetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates)
+      });
 
       return res.status(200).json({
         success: true,
@@ -475,6 +465,7 @@ export default async function handler(req, res) {
     const { accountsMap } = await getLiveAccountsMap();
     const existing = resolveAccount(accountsMap, nodeKey, null);
     if (existing) return res.status(409).json({ success: false, message: 'Tên đăng nhập đã tồn tại. Hãy dùng chức năng Sửa.' });
+    if (Object.values(accountsMap).some(account => String(account.STK || account.accountNumber || '') === stk)) return res.status(409).json({ success: false, message: 'Số tài khoản đã thuộc một acc khác' });
 
     const mergedName = (name && name !== 'THÀNH VIÊN MB' && name !== username) ? name : (existing?.customerName || existing?.accountName || name);
     const mergedPass = password;
@@ -485,7 +476,6 @@ export default async function handler(req, res) {
       : (typeof existing?.balance === 'number' ? existing.balance : (typeof existing?.TIEN === 'number' ? existing.TIEN : bal));
 
     const accountRecord = {
-      ...(existing || {}),
       _folder: nodeKey,
       TK: username || nodeKey,
       MK: mergedPass,
@@ -510,8 +500,10 @@ export default async function handler(req, res) {
       soTien: mergedBal,
       tier: tier,
       bankCode: 'MB',
-      transactions: existing?.transactions || {
+      transactions: {
         [`TXN-INIT-${nodeKey}`]: {
+          ownerAccountId: nodeKey,
+          ownerAccountNumber: String(stk || nodeKey),
           id: `TXN-INIT-${nodeKey}`,
           accountNumber: stk || nodeKey,
           amount: mergedBal,
