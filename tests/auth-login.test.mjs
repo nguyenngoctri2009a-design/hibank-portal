@@ -68,12 +68,12 @@ test('database failure cannot become a successful login', async () => {
   assert.equal(result.statusCode, 503); assert.equal(result.data.success, false);
 });
 
-function memberContext(response = { ok: false, data: { success: false, message: 'Sai thông tin' } }) {
+function memberContext(response = { ok: false, data: { success: false, message: 'Sai thông tin' } }, tokenStorage = new Map()) {
   const elements = new Map(); const storage = new Map([['mb_member_session', JSON.stringify(account)]]);
   const getElementById = id => { if (!elements.has(id)) elements.set(id, { value: '', style: {}, children: [], replaceChildren(...items) { this.children = items; }, append(...items) { this.children.push(...items); }, addEventListener(event, callback) { this[event] = callback; } }); return elements.get(id); };
-  const context = vm.createContext({ document: { getElementById, createElement: tag => ({ tag, style: {}, children: [], append(...items) { this.children.push(...items); } }) }, window: { addEventListener() {} }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
+  const context = vm.createContext({ document: { getElementById, createElement: tag => ({ tag, style: {}, children: [], append(...items) { this.children.push(...items); } }) }, window: { addEventListener() {} }, sessionStorage: { getItem: key => tokenStorage.get(key), setItem: (key, value) => tokenStorage.set(key, value), removeItem: key => tokenStorage.delete(key) }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
   new vm.Script(memberSource).runInContext(context);
-  return { context, getElementById, storage };
+  return { context, getElementById, storage, tokenStorage };
 }
 
 test('stored profile is not proof of login', () => {
@@ -377,4 +377,75 @@ test('member and admin pages visibly disclose simulated money', async () => {
     assert.ok(html.includes('MÔ PHỎNG — KHÔNG PHẢI TIỀN THẬT'));
     assert.ok(html.includes('simulation-notice'));
   }
+});
+
+// Reload restores a server-validated token, never a cached account or balance.
+const persistedTokenKey = 'mb_member_token_v1';
+function restoreContext(token = 'session-a') {
+  const tokenStorage = new Map([[persistedTokenKey, token]]);
+  const member = memberContext(undefined, tokenStorage);
+  vm.runInContext('loadRecipientsList = () => {}; loadTransactions = () => {};', member.context);
+  return member;
+}
+test('successful login persists only its token for reload', async () => {
+  const { context, getElementById, tokenStorage, storage } = memberContext();
+  vm.runInContext('showPortalView = () => {};', context);
+  context.fetch = async () => ({ ok: true, status: 200, json: async () => ({ success: true, token: 'session-a', user: { username: 'alice', balance: 777 } }) });
+  getElementById('login-user').value = 'alice'; getElementById('login-pass').value = 'Correct Pass';
+  await getElementById('member-login-form').submit({ preventDefault() {} });
+  assert.equal(tokenStorage.get(persistedTokenKey), 'session-a');
+  assert.equal(tokenStorage.size, 1); assert.equal(storage.has('mb_member_session'), false);
+  assert.equal(vm.runInContext('currentSession.token', context), 'session-a');
+});
+test('reload validates saved token and displays fresh API balance', async () => {
+  const { context, getElementById, tokenStorage } = restoreContext(); let requested;
+  context.fetch = async (url, options) => { requested = { url, options }; return { ok: true, status: 200, json: async () => ({ success: true, account: { username: 'alice', accountNumber: '123456', balance: 321 } }) }; };
+  await vm.runInContext('checkSession()', context);
+  assert.equal(requested.url, '/api/app/user-bank-account'); assert.equal(requested.options.headers.Authorization, 'Bearer session-a');
+  assert.equal(getElementById('portal-view').style.display, 'flex');
+  assert.equal(getElementById('stat-bal').textContent, '321 VND');
+  assert.equal(vm.runInContext('currentSession.balance', context), 321);
+  assert.equal(tokenStorage.get(persistedTokenKey), 'session-a');
+});
+test('invalid saved token is removed and cannot open the portal', async () => {
+  const { context, getElementById, tokenStorage } = restoreContext();
+  context.fetch = async () => ({ ok: false, status: 401, json: async () => ({ success: false }) });
+  await vm.runInContext('checkSession()', context);
+  assert.equal(tokenStorage.has(persistedTokenKey), false);
+  assert.equal(getElementById('portal-view').style.display, 'none');
+  assert.equal(vm.runInContext('currentSession', context), null);
+});
+test('network outage preserves saved token but never opens cached account', async () => {
+  const { context, getElementById, tokenStorage } = restoreContext();
+  context.fetch = async () => { throw new Error('offline'); };
+  await vm.runInContext('checkSession()', context);
+  assert.equal(tokenStorage.get(persistedTokenKey), 'session-a');
+  assert.equal(getElementById('portal-view').style.display, 'none');
+  assert.equal(vm.runInContext('currentSession', context), null);
+  assert.ok(getElementById('login-error').textContent.includes('khôi phục phiên'));
+});
+test('logout removes saved token so refresh cannot log back in', async () => {
+  const { context, tokenStorage } = restoreContext();
+  vm.runInContext('memberLogout()', context);
+  assert.equal(tokenStorage.has(persistedTokenKey), false);
+});
+test('a late restore cannot overwrite a newer account login', async () => {
+  const { context, getElementById } = restoreContext(); let finish;
+  context.fetch = () => new Promise(resolve => { finish = resolve; });
+  const pending = vm.runInContext('checkSession()', context);
+  vm.runInContext("memberLogout(); currentSession = { username: 'bob', token: 'session-b' };", context);
+  finish({ ok: true, status: 200, json: async () => ({ success: true, account: { username: 'alice', accountNumber: '123456', balance: 888 } }) });
+  await pending;
+  assert.equal(vm.runInContext('currentSession.username', context), 'bob');
+  assert.notEqual(getElementById('stat-bal').textContent, '888 VND');
+});
+test('overlapping profile refreshes share one request and one server balance', async () => {
+  const { context } = memberContext(); let finish; let calls = 0;
+  context.fetch = () => { calls++; return new Promise(resolve => { finish = resolve; }); };
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a', balance: 999 };", context);
+  const first = vm.runInContext('loadUserAccount(true)', context);
+  const second = vm.runInContext('loadUserAccount(true)', context);
+  assert.equal(first, second); assert.equal(calls, 1);
+  finish({ ok: true, status: 200, json: async () => ({ success: true, account: { username: 'alice', accountNumber: '123456', balance: 123 } }) });
+  await first; assert.equal(vm.runInContext('currentSession.balance', context), 123);
 });

@@ -8,6 +8,11 @@ const logBox = document.getElementById('pipeline-log');
 
     let currentSession = null;
     let lastBalance = null;
+    let profileInFlight = null;
+    const savedTokenKey = 'mb_member_token_v1';
+    function readSavedToken() { try { return sessionStorage.getItem(savedTokenKey); } catch { return null; } }
+    function saveToken(token) { try { sessionStorage.setItem(savedTokenKey, token); } catch { /* Storage disabled: keep the active login in memory. */ } }
+    function forgetSavedToken() { try { sessionStorage.removeItem(savedTokenKey); } catch {} }
     let historyRequest = 0;
     let historyInFlight = null;
     let historySignature = '';
@@ -18,6 +23,7 @@ const logBox = document.getElementById('pipeline-log');
     function isCurrentSession(token) { return Boolean(token) && token === currentSession?.token; }
     function resetMemberState() {
       currentSession = null;
+      profileInFlight = null;
       lastBalance = null;
       if (logBox) logBox.textContent = '';
       historyRequest++;
@@ -34,11 +40,25 @@ const logBox = document.getElementById('pipeline-log');
     // =========================================================================
     // 1. QUẢN LÝ ĐĂNG NHẬP THÀNH VIÊN
     // =========================================================================
-    function checkSession() {
-      // Old localStorage profiles were not authenticated sessions. Never restore them.
+    async function checkSession() {
+      // Discard legacy profile caches; restore only a token validated by the API.
       localStorage.removeItem('mb_member_session');
       resetMemberState();
       showLoginView();
+      const token = readSavedToken();
+      if (!token) return;
+      currentSession = { token };
+      const valid = await loadUserAccount(true);
+      if (!isCurrentSession(token)) return;
+      if (valid) {
+        showPortalView(false);
+      } else {
+        // A network outage must not erase the saved token or show cached balances.
+        resetMemberState();
+        const error = document.getElementById('login-error');
+        error.textContent = 'Chưa kết nối được máy chủ để khôi phục phiên. Tải lại để thử lại.';
+        error.style.display = 'block';
+      }
     }
 
     function showLoginView() {
@@ -46,15 +66,16 @@ const logBox = document.getElementById('pipeline-log');
       document.getElementById('portal-view').style.display = 'none';
     }
 
-    function showPortalView() {
+    function showPortalView(refreshProfile = true) {
       document.getElementById('login-view').style.display = 'none';
       document.getElementById('portal-view').style.display = 'flex';
-      loadUserAccount();
+      if (refreshProfile) loadUserAccount();
       loadRecipientsList();
       loadTransactions();
     }
 
     function memberLogout() {
+      forgetSavedToken();
       localStorage.removeItem('mb_member_session');
       resetMemberState();
       showLoginView();
@@ -69,6 +90,7 @@ const logBox = document.getElementById('pipeline-log');
       const btn = document.getElementById('btn-login-submit');
 
       resetMemberState();
+      forgetSavedToken();
       localStorage.removeItem('mb_member_session');
       document.getElementById('portal-view').style.display = 'none';
       errBox.style.display = 'none';
@@ -86,9 +108,10 @@ const logBox = document.getElementById('pipeline-log');
         });
         const data = await res.json();
 
-        if (res.ok && data.success === true && data.user) {
-          currentSession = data.user;
-          // Keep this login in memory; reload requires fresh credentials.
+        const token = data.token || data.user?.token;
+        if (res.ok && data.success === true && data.user && typeof token === 'string' && token) {
+          currentSession = { ...data.user, token };
+          saveToken(token);
           showPortalView();
         } else {
           errBox.textContent = data.message || 'Tài khoản hoặc mật khẩu không chính xác';
@@ -106,7 +129,19 @@ const logBox = document.getElementById('pipeline-log');
     // =========================================================================
     // 2. TẢI THÔNG TIN TÀI KHOẢN CÁ NHÂN
     // =========================================================================
-    async function loadUserAccount(silent = false) {
+    function loadUserAccount(silent = false) {
+      const token = currentSession?.token;
+      if (!isCurrentSession(token)) return Promise.resolve(false);
+      if (profileInFlight?.token === token) return profileInFlight.promise;
+      const request = { token, promise: null };
+      request.promise = fetchUserAccount(silent).finally(() => {
+        if (profileInFlight === request) profileInFlight = null;
+      });
+      profileInFlight = request;
+      return request.promise;
+    }
+
+    async function fetchUserAccount(silent = false) {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
       if (!currentSession) return;
@@ -152,13 +187,19 @@ const logBox = document.getElementById('pipeline-log');
           log(`⚡ Phát hiện giao dịch từ App MB! Số dư vừa cập nhật: ${lastBalance.toLocaleString('vi-VN')} đ ➔ ${Number(bal).toLocaleString('vi-VN')} đ`, logSession);
         }
         lastBalance = bal;
+        const syncStatus = document.getElementById('account-sync-status');
+        if (syncStatus) syncStatus.textContent = 'Đã đồng bộ từ máy chủ lúc ' + new Date().toLocaleTimeString('vi-VN') + ' · Tài khoản ' + num;
 
         if (!silent) {
           log(`Đã đồng bộ tài khoản: [${num}] ${name} | Số dư khả dụng: ${Number(bal).toLocaleString('vi-VN')} VND`, logSession);
         }
+        return true;
       } catch (err) {
         if (!isCurrentSession(logSession)) return;
+        const syncStatus = document.getElementById('account-sync-status');
+        if (syncStatus) syncStatus.textContent = 'Chưa đồng bộ được với máy chủ. Bấm Làm mới để thử lại.';
         if (!silent) log(`Lỗi tải dữ liệu tài khoản: ${err.message}`, logSession);
+        return false;
       }
     }
 
