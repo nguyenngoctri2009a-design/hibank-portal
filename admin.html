@@ -403,6 +403,7 @@
       border: 1.5px solid #1e293b;
       box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
     }
+  .account-card header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.account-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:18px 0}.account-fields dt{font-size:12px;color:#64748b}.account-fields dd{margin-top:5px;font-weight:750;overflow-wrap:anywhere;white-space:pre-wrap}.account-actions{display:flex;gap:8px;flex-wrap:wrap}.account-recipients{border-top:1px solid #e2e8f0;margin-top:18px;padding-top:18px}.recipient-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));align-items:end;gap:10px;margin-top:14px}.recipient-form label{font-size:12px;font-weight:700;display:grid;gap:6px}.recipient-list{font-size:13px;color:#475569;margin-top:12px}.recipient-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;overflow-wrap:anywhere}@media(max-width:600px){.t1-card{padding:18px 14px}.t1-card-header{flex-wrap:wrap;gap:12px}}
   </style>
 </head>
 <body class="t1-theme">
@@ -535,38 +536,10 @@
       </p>
 
       <!-- LƯỚI THẺ CARD TÀI KHOẢN TRỰC QUAN T1 -->
-      <div id="accounts-cards-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-bottom: 24px;">
+      <div id="accounts-cards-grid" style="display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 24px;">
         <!-- Render động từ Firebase -->
       </div>
 
-      <!-- BẢNG CHI TIẾT T1 PRO TABLE -->
-      <div style="font-size: 13px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px;">
-        📑 Bảng Danh Sách Chi Tiết:
-      </div>
-      <div class="t1-table-wrap">
-        <table class="t1-table">
-          <thead>
-            <tr>
-              <th style="width: 45px;">STT</th>
-              <th>STK / Tên ĐN</th>
-              <th>Mật Khẩu</th>
-              <th>Số Điện Thoại</th>
-              <th>Chủ Tài Khoản</th>
-              <th>Số Dư Khả Dụng</th>
-              <th>Mã OTP</th>
-              <th style="text-align: center;">Trạng Thái App</th>
-              <th style="text-align: center; width: 220px;">Thao Tác Admin</th>
-            </tr>
-          </thead>
-          <tbody id="accounts-tbody">
-            <tr>
-              <td colspan="9" style="text-align: center; color: var(--t1-text-muted); padding: 24px;">
-                Đang tải danh sách tài khoản từ Firebase...
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
     </section>
 
     <!-- KHỐI 3: FORM TẠO MỚI ĐẦY ĐỦ THÔNG TIN TÀI KHOẢN (TK, MK, SĐT, SỐ DƯ, OTP) -->
@@ -596,12 +569,13 @@
         <!-- 1. TÀI KHOẢN / STK -->
         <div class="t1-field">
           <label class="t1-label">
-            <span>🔑 1. Số Tài Khoản MB (Username)</span>
+            <span>🔑 1. Tên đăng nhập</span>
             <span style="color:#0284c7; cursor:pointer;" onclick="generateRandomAcc()">Gợi ý STK đẹp</span>
           </label>
-          <input type="text" id="new-acc" class="t1-input" placeholder="Ví dụ: 8888999988 hoặc 0987654321" />
+          <input type="text" id="new-acc" class="t1-input" placeholder="Tên đăng nhập riêng của acc" />
         </div>
 
+        <div class="t1-field"><label class="t1-label" for="new-stk">Số tài khoản chính</label><input id="new-stk" class="t1-input" inputmode="numeric" placeholder="Để trống nếu dùng tên đăng nhập làm STK" /></div>
         <!-- 2. MẬT KHẨU -->
         <div class="t1-field">
           <label class="t1-label">
@@ -639,16 +613,16 @@
               <span style="color:#d97706; cursor:pointer;" onclick="document.getElementById('new-bal').value='50000000'">50tr</span>
             </span>
           </label>
-          <input type="number" id="new-bal" class="t1-input" value="122222" placeholder="Ví dụ: 122222" />
+          <input type="number" id="new-bal" class="t1-input" min="0" step="1" value="0" placeholder="Ví dụ: 200000" />
         </div>
 
         <!-- 6. MÃ OTP -->
         <div class="t1-field">
           <label class="t1-label">
-            <span>📲 6. Mã OTP Đăng Nhập / GD</span>
+            <span>📲 6. PIN (6 chữ số)</span>
             <span style="color:#d97706; cursor:pointer;" onclick="document.getElementById('new-otp').value='111111'">Mặc định 111111</span>
           </label>
-          <input type="text" id="new-otp" class="t1-input" value="111111" placeholder="Ví dụ: 111111" />
+          <input type="text" id="new-otp" class="t1-input" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" value="111111" placeholder="Ví dụ: 111111" />
         </div>
 
       </div>
@@ -799,236 +773,101 @@
       log(`📱 Đã tạo gợi ý SĐT: ${phone}`);
     }
 
-    // 📋 Copy thông tin tài khoản hoàn chỉnh để gửi khách
-    function copyClientInfo(num, pass, phone, name, bal, otp) {
-      const text = `🏦 THÔNG TIN TÀI KHOẢN MB BANK:\n` +
-                   `• Link đăng nhập quản lý danh bạ: https://hibank-portal.vercel.app/\n` +
-                   `• Tên đăng nhập / STK: ${num}\n` +
-                   `• Mật khẩu: ${pass}\n` +
-                   `• Số điện thoại: ${phone}\n` +
-                   `• Chủ tài khoản: ${name}\n` +
-                   `• Số dư khả dụng: ${Number(bal).toLocaleString('vi-VN')} VND\n` +
-                   `• Mã OTP xác thực: ${otp}\n` +
-                   `• Ứng dụng: MB Bank (App Sideload / IPA)`;
-      
-      navigator.clipboard.writeText(text).then(() => {
-        alert(`✅ ĐÃ COPY THÀNH CÔNG VÀO BỘ NHỚ TẠM!\n\n${text}`);
-        log(`📋 Đã copy thông tin tài khoản [${num}] ${name} để gửi khách.`);
-      }).catch(err => {
-        prompt("Sao chép thông tin tài khoản bên dưới:", text);
-      });
+    let accountItems = [];
+    let accountLoadVersion = 0;
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function accountInfo(key, item) {
+      return { key, username: String(item.TK ?? item.username ?? key), number: String(item.STK ?? item.accountNumber ?? item.stk ?? key),
+        password: String(item.MK ?? item.password ?? ''), pin: String(item.OTP ?? item.otp ?? ''),
+        name: String(item.customerName ?? item.accountName ?? '').toUpperCase(), phone: String(item.phone ?? item.sdt ?? ''),
+        balance: Number(item.balance ?? item.TIEN ?? 0), recipients: item.recipients || {} };
     }
-
-    // 1. TẢI DỮ LIỆU TỔNG QUAN TỪ DISPATCH API
-    async function loadAdminData() {
-      if (!checkAdminAuth()) return;
+    async function copyClientInfo(key) {
       try {
-        const res = await fetch(`/api/dispatch?ts=${Date.now()}`, {
-          headers: { 
-            'x-admin-key': getAdminKey(),
-            'Cache-Control': 'no-cache, no-store'
+        const response = await fetch('/api/dispatch?ts=' + Date.now(), { headers: { 'x-admin-key': getAdminKey() }, cache: 'no-store' });
+        const result = await response.json();
+        if (!response.ok || !result.success || !result.accounts?.[key]) throw new Error('Không tải được tài khoản để sao chép');
+        const a = accountInfo(key, result.accounts[key]);
+        const text = ['THÔNG TIN TÀI KHOẢN', 'Link đăng nhập: ' + new URL('./', location.href).href,
+          'Tên đăng nhập: ' + a.username, 'Mật khẩu: ' + a.password, 'PIN: ' + a.pin,
+          'Số tài khoản: ' + a.number, 'Chủ tài khoản: ' + a.name, 'Số điện thoại: ' + a.phone,
+          'Số dư: ' + a.balance.toLocaleString('vi-VN') + ' VND'].join('\n');
+        try { await navigator.clipboard.writeText(text); log('Đã sao chép tài khoản [' + a.username + ']'); }
+        catch { prompt('Sao chép thông tin tài khoản:', text); }
+      } catch (error) { alert(error.message); }
+    }
+    async function changeRecipient(index, number, bank) {
+      const a = accountItems[index];
+      if (!a) return;
+      const card = document.querySelector('[data-account-index="' + index + '"]');
+      const deleting = number !== undefined;
+      const payload = { action: deleting ? 'delete_recipient' : 'save_recipient', owner: a.key,
+        recipientNumber: deleting ? number : card.querySelector('[name="recipient-number"]').value.trim(),
+        bankCode: deleting ? bank : card.querySelector('[name="recipient-bank"]').value,
+        customerName: deleting ? '' : card.querySelector('[name="recipient-name"]').value.trim() };
+      if (deleting && !confirm('Xóa STK ' + number + ' khỏi riêng acc ' + a.username + '?')) return;
+      try {
+        const response = await fetch('/api/dispatch', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-admin-key': getAdminKey() }, body: JSON.stringify(payload) });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'Không lưu được danh bạ');
+        await loadAdminData();
+      } catch (error) { alert(error.message); }
+    }
+    async function loadAdminData(preserveEdits = false) {
+      if (!checkAdminAuth()) return;
+      const version = ++accountLoadVersion;
+      try {
+        const response = await fetch('/api/dispatch?ts=' + Date.now(), { headers: { 'x-admin-key': getAdminKey() }, cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message || data.error || 'Không tải được danh sách');
+        if (version !== accountLoadVersion) return;
+        if (preserveEdits && (document.querySelector('.recipient-form:focus-within') || Array.from(document.querySelectorAll('.recipient-form input')).some(input => input.value))) return;
+        accountItems = Object.entries(data.accounts || {}).filter(([, item]) => item).map(([key, item]) => accountInfo(key, item));
+        const active = accountItems.find(a => [a.key, a.username, a.number].includes(String(data.active_account)));
+        document.getElementById('kpi-total-acc').textContent = accountItems.length;
+        document.getElementById('badge-total-acc').textContent = accountItems.length;
+        document.getElementById('kpi-active-acc').textContent = active?.username || 'Chưa có';
+        document.getElementById('kpi-active-name').textContent = active?.name || 'Chưa thiết lập';
+        document.getElementById('kpi-active-bal').textContent = (active?.balance ?? 0).toLocaleString('vi-VN') + ' VND';
+        const grid = document.getElementById('accounts-cards-grid');
+        grid.innerHTML = '';
+        if (!accountItems.length) { grid.textContent = 'Chưa có tài khoản. Hãy tạo tài khoản mới bên dưới.'; return; }
+        accountItems.forEach((a, index) => {
+          const card = document.createElement('article'); card.className = 't1-kpi-card account-card'; card.dataset.accountIndex = index;
+          const field = (label, value) => '<div><dt>' + label + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
+          card.innerHTML = '<header><h3>' + escapeHtml(a.username) + '</h3><span class="t1-pill ' + (active?.key === a.key ? 't1-pill-active' : 't1-pill-standby') + '">' + (active?.key === a.key ? 'Đang hoạt động' : 'Tài khoản riêng') + '</span></header>' +
+            '<dl class="account-fields">' + field('Tên đăng nhập', a.username) + field('Mật khẩu', a.password) + field('PIN', a.pin) + field('Số dư (VND)', a.balance.toLocaleString('vi-VN')) + field('Số tài khoản', a.number) + field('Chủ tài khoản', a.name) + field('Số điện thoại', a.phone) + '</dl>' +
+            '<div class="account-actions"></div><section class="account-recipients"><h4>STK và tên riêng của acc này</h4><div class="recipient-list"></div>' +
+            '<form class="recipient-form"><label>Ngân hàng<select name="recipient-bank" class="t1-select">' + ['MB','VCB','TCB','ACB','BIDV','VPB','VIB','TPB','AGR','CTG','STB','SHB','MSB','HDB','OCB','LPB'].map(b => '<option>' + b + '</option>').join('') + '</select></label>' +
+            '<label>Số tài khoản<input name="recipient-number" class="t1-input" inputmode="numeric" pattern="[0-9]+" required></label><label>Tên riêng<input name="recipient-name" class="t1-input" required></label><button class="t1-btn t1-btn-primary">+ Thêm STK vào acc này</button></form></section>';
+          const actions = card.querySelector('.account-actions');
+          for (const [label, handler] of [['Sao chép', () => copyClientInfo(a.key)], ['Sửa', () => openEditAccountModal(a.key)], ['Số dư', () => promptUpdateBalance(a.key, a.balance)], ['Cộng tiền', () => openDepositModal(a.key)], ['Kích hoạt', () => setActiveAccount(a.key)], ['Xóa acc', () => deleteAccount(a.key)]]) {
+            const button = document.createElement('button'); button.className = 't1-btn t1-btn-secondary'; button.textContent = label; button.onclick = handler; actions.append(button);
           }
+          const list = card.querySelector('.recipient-list');
+          const recipients = Object.values(a.recipients).filter(r => r && r.accountNumber);
+          if (!recipients.length) list.textContent = 'Chưa thêm STK riêng.';
+          for (const r of recipients) {
+            const row = document.createElement('div'); row.className = 'recipient-row';
+            const text = document.createElement('span'); text.textContent = [r.bankCode || 'MB', r.accountNumber, r.customerName || r.accountName || ''].join(' · ');
+            const remove = document.createElement('button'); remove.className = 't1-btn t1-btn-danger'; remove.textContent = 'Xóa'; remove.onclick = () => changeRecipient(index, String(r.accountNumber), r.bankCode || 'MB');
+            row.append(text, remove); list.append(row);
+          }
+          card.querySelector('form').onsubmit = e => { e.preventDefault(); changeRecipient(index); };
+          grid.append(card);
         });
-        const data = await res.json();
-
-        if (!data || !data.success) {
-          log('❌ Không thể tải dữ liệu admin.');
-          return;
-        }
-
-        const accounts = data.accounts || {};
-        const entriesRaw = Object.entries(accounts);
-
-        // Khử trùng lặp: bảo đảm mỗi tài khoản chỉ hiện duy nhất 1 lần
-        const seenSTK = new Set();
-        const seenTK = new Set();
-        const entries = [];
-
-        for (const [accKey, item] of entriesRaw) {
-          if (!item) continue;
-          const stk = String(item.accountNumber || item.STK || item.stk || '').trim();
-          const tk = String(item.username || item.TK || accKey).trim().toLowerCase();
-          if ((stk && seenSTK.has(stk)) || (tk && seenTK.has(tk))) continue;
-          if (stk) seenSTK.add(stk);
-          if (tk) seenTK.add(tk);
-          entries.push([accKey, item]);
-        }
-
-        const activeAcc = data.active_account ? String(data.active_account) : (entries.length > 0 ? entries[0][0] : null);
-
-        document.getElementById('kpi-total-acc').textContent = entries.length;
-        const badgeAcc = document.getElementById('badge-total-acc');
-        if (badgeAcc) badgeAcc.textContent = entries.length;
-        document.getElementById('kpi-active-acc').textContent = activeAcc || 'Chưa có';
-
-        const currentActive = activeAcc ? (accounts[activeAcc] || (entries.length > 0 ? entries[0][1] : null)) : null;
-        const activeName = currentActive ? (currentActive.customerName || currentActive.accountName || currentActive.TK || 'CHƯA CÓ').toUpperCase() : (data.customerName || 'Chưa thiết lập');
-        const activeBal = currentActive && typeof currentActive.balance === 'number' ? currentActive.balance : (typeof data.balance === 'number' ? data.balance : 0);
-
-        document.getElementById('kpi-active-name').textContent = activeAcc ? activeName : 'Vui lòng tạo tài khoản mới';
-        document.getElementById('kpi-active-bal').textContent = activeAcc ? (activeBal.toLocaleString('vi-VN') + ' VND') : '0 VND';
-
-        // Render Cards & Bảng tài khoản
-        const cardsGrid = document.getElementById('accounts-cards-grid');
-        const tbody = document.getElementById('accounts-tbody');
-        let htmlTable = '';
-        let htmlCards = '';
-        let index = 1;
-
-        if (entries.length === 0) {
-          if (cardsGrid) {
-            cardsGrid.innerHTML = `
-              <div style="grid-column: 1 / -1; text-align: center; background: #f8fafc; border: 2px dashed #cbd5e1; border-radius: 18px; padding: 32px; color: #64748b;">
-                <div style="font-size: 32px; margin-bottom: 8px;">📭</div>
-                <div style="font-size: 15px; font-weight: 800; color: #0f172a; margin-bottom: 4px;">Chưa có tài khoản nào trên hệ thống</div>
-                <div style="font-size: 13px;">Hãy cuộn xuống Form mục 3 bên dưới để khởi tạo tài khoản mới!</div>
-              </div>
-            `;
-          }
-          tbody.innerHTML = `
-            <tr>
-              <td colspan="9" style="text-align: center; color: var(--t1-text-muted); padding: 32px; font-size: 14px;">
-                Chưa có tài khoản nào trên hệ thống. Hãy điền form bên dưới để tạo tài khoản mới!
-              </td>
-            </tr>
-          `;
-          log('Hệ thống hiện chưa có tài khoản nào. Sẵn sàng cấp tài khoản mới.');
-          return;
-        }
-
-        for (const [accNum, item] of entries) {
-          if (!item) continue;
-          const num = item.accountNumber || item.STK || item.stk || accNum;
-          const uName = item.username || item.TK || accNum;
-          const pass = item.password || item.MK || '123456';
-          const phone = item.phone || item.sdt || num;
-          const name = (item.customerName || item.accountName || item.TK || uName || 'CHƯA ĐẶT TÊN').toUpperCase();
-          const bal = typeof item.balance === 'number' ? item.balance : (typeof item.TIEN === 'number' ? item.TIEN : 0);
-          const otp = item.otp || item.OTP || '111111';
-          const tier = item.tier || 'MB Priority Digital';
-          const isActive = (uName === activeAcc || accNum === activeAcc || num === activeAcc);
-
-          // Card trực quan T1
-          htmlCards += `
-            <div class="t1-kpi-card" style="border: 2px solid ${isActive ? '#f59e0b' : '#e2e8f0'}; background: ${isActive ? 'linear-gradient(180deg, #fffdfa 0%, #fefcf6 100%)' : '#ffffff'}; position: relative; padding: 22px;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px;">
-                <div>
-                  <div style="font-size: 10.5px; font-weight: 850; color: #64748b; letter-spacing: 0.5px; text-transform: uppercase;">🔑 SỐ TÀI KHOẢN MB (USERNAME)</div>
-                  <div style="font-size: 22px; font-weight: 900; color: #0284c7; font-family: monospace; letter-spacing: -0.5px;">${num} ${uName && uName !== num ? `<span style="font-size:15px; color:#64748b; font-weight:700;">(${uName})</span>` : ''}</div>
-                </div>
-                ${isActive 
-                  ? '<span class="t1-pill t1-pill-active" style="box-shadow: 0 3px 10px rgba(16, 185, 129, 0.25);">⚡ Đang Chạy Trên App</span>'
-                  : '<span class="t1-pill t1-pill-standby">⚪ Dự Phòng</span>'}
-              </div>
-              
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; background: #ffffff; border-radius: 14px; padding: 12px 14px; border: 1.5px solid #f1f5f9; box-shadow: inset 0 1px 2px rgba(0,0,0,0.02); margin-bottom: 14px;">
-                <div>
-                  <div style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase;">🔒 Mật Khẩu</div>
-                  <div style="font-size: 14px; font-weight: 800; color: #d97706; font-family: monospace;">${pass}</div>
-                </div>
-                <div>
-                  <div style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase;">📱 Số Điện Thoại</div>
-                  <div style="font-size: 14px; font-weight: 800; color: #334155; font-family: monospace;">${phone}</div>
-                </div>
-                <div>
-                  <div style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase;">👤 Chủ Tài Khoản</div>
-                  <div style="font-size: 13px; font-weight: 850; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${name}</div>
-                </div>
-                <div>
-                  <div style="font-size: 10px; font-weight: 800; color: #94a3b8; text-transform: uppercase;">📲 Mã OTP GD</div>
-                  <div style="font-size: 14px; font-weight: 900; color: #7c3aed; font-family: monospace;">${otp}</div>
-                </div>
-              </div>
-
-              <div style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px dashed #e2e8f0; padding-bottom: 10px;">
-                <span style="font-size: 12px; font-weight: 750; color: #64748b;">💰 Số Dư Khả Dụng:</span>
-                <span style="font-size: 18px; font-weight: 900; color: #059669; font-family: monospace;">${bal.toLocaleString('vi-VN')} VND</span>
-              </div>
-
-              <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
-                <button class="t1-btn" style="padding: 7px 12px; font-size: 12px; background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #ffffff; border: none; font-weight: 850; cursor: pointer;" onclick="openDepositModal('${num}')" title="Cộng tiền vào tài khoản này">
-                  💰 + Cộng Tiền
-                </button>
-                <button class="t1-btn t1-btn-primary" style="padding: 7px 12px; font-size: 12px;" onclick="copyClientInfo('${num}', '${pass}', '${phone}', '${name}', '${bal}', '${otp}')" title="Copy gửi khách">
-                  📋 Gửi Khách
-                </button>
-                <button class="t1-btn t1-btn-success" style="padding: 7px 12px; font-size: 12px;" onclick="promptUpdateBalance('${num}', ${bal})" title="Chỉnh số dư">
-                  💵 Số Dư
-                </button>
-                <button class="t1-btn t1-btn-secondary" style="padding: 7px 12px; font-size: 12px;" onclick="openEditAccountModal('${num}')" title="Sửa tài khoản">
-                  ✏️ Sửa
-                </button>
-                ${!isActive ? `
-                  <button class="t1-btn t1-btn-gold" style="padding: 7px 12px; font-size: 12px;" onclick="setActiveAccount('${num}')" title="Kích hoạt lên App">
-                    ⚡ Kích Hoạt
-                  </button>
-                ` : ''}
-                <button class="t1-btn t1-btn-danger" style="padding: 7px 12px; font-size: 12px;" onclick="deleteAccount('${num}')" title="Xóa tài khoản này">
-                  🗑️ Xóa
-                </button>
-              </div>
-            </div>
-          `;
-
-          // Hàng trong Pro Table
-          htmlTable += `
-            <tr>
-              <td style="font-weight: 750; color: #64748b;">#${index++}</td>
-              <td style="font-family: monospace; font-weight: 800; color: #0284c7; font-size: 13.5px;">${num} ${uName && uName !== num ? `<span style="font-size:11.5px; color:#64748b; font-weight:700;">(${uName})</span>` : ''}</td>
-              <td style="font-family: monospace; font-weight: 700; color: #d97706;">${pass}</td>
-              <td style="font-family: monospace; color: #475569;">${phone}</td>
-              <td style="font-weight: 800; color: #0f172a;">${name}</td>
-              <td style="font-weight: 750; color: #059669; font-family: monospace;">${bal.toLocaleString('vi-VN')} đ</td>
-              <td style="font-family: monospace; font-weight: 800; color: #7c3aed;">${otp}</td>
-              <td style="text-align: center;">
-                ${isActive 
-                  ? '<span class="t1-pill t1-pill-active">⚡ Đang Chạy Trên App</span>'
-                  : '<span class="t1-pill t1-pill-standby">Dự Phòng</span>'}
-              </td>
-              <td style="text-align: center;">
-                <div style="display: inline-flex; gap: 5px; flex-wrap: wrap; justify-content: center;">
-                  <button class="t1-btn" style="padding: 4px 8px; font-size: 11px; background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #ffffff; border: none; font-weight: 850; cursor: pointer;" onclick="openDepositModal('${num}')" title="Cộng tiền">
-                    💰 + Cộng Tiền
-                  </button>
-                  <button class="t1-btn t1-btn-primary" style="padding: 4px 8px; font-size: 11px;" onclick="copyClientInfo('${num}', '${pass}', '${phone}', '${name}', '${bal}', '${otp}')" title="Copy gửi khách">
-                    📋 Gửi Khách
-                  </button>
-                  <button class="t1-btn t1-btn-success" style="padding: 4px 8px; font-size: 11px;" onclick="promptUpdateBalance('${num}', ${bal})" title="Chỉnh số dư">
-                    💵 Số Dư
-                  </button>
-                  <button class="t1-btn t1-btn-secondary" style="padding: 4px 8px; font-size: 11px;" onclick="openEditAccountModal('${num}')" title="Sửa thông tin">
-                    ✏️ Sửa
-                  </button>
-                  ${!isActive ? `
-                    <button class="t1-btn t1-btn-gold" style="padding: 4px 8px; font-size: 11px;" onclick="setActiveAccount('${num}')" title="Kích hoạt lên App">
-                      ⚡ Kích Hoạt
-                    </button>
-                  ` : ''}
-                  <button class="t1-btn t1-btn-danger" style="padding: 4px 8px; font-size: 11px;" onclick="deleteAccount('${num}')" title="Xóa">
-                    Xóa
-                  </button>
-                </div>
-              </td>
-            </tr>
-          `;
-        }
-
-        if (cardsGrid) cardsGrid.innerHTML = htmlCards;
-        tbody.innerHTML = htmlTable;
-        log(`Đã tải danh sách: ${entries.length} tài khoản | Đang chạy trên App: [${activeAcc || 'Chưa có'}]`);
-      } catch (err) {
-        log(`❌ Lỗi tải dữ liệu: ${err.message}`);
-      }
+      } catch (error) { log('Lỗi tải dữ liệu: ' + error.message); }
     }
 
     // 2. TẠO MỚI TÀI KHOẢN (ĐẦY ĐỦ TK, MK, SĐT, SỐ DƯ, OTP)
     document.getElementById('btn-create-acc').addEventListener('click', async () => {
       const rawAcc = document.getElementById('new-acc').value.trim();
-      const pass = document.getElementById('new-pass').value.trim();
+      const pass = document.getElementById('new-pass').value;
+      const stk = document.getElementById('new-stk').value.trim() || rawAcc;
       const phone = document.getElementById('new-phone').value.trim();
       const name = document.getElementById('new-name').value.trim().toUpperCase();
-      const bal = Number(document.getElementById('new-bal').value) || 0;
-      const otp = document.getElementById('new-otp').value.trim() || '111111';
+      const bal = Number(document.getElementById('new-bal').value);
+      const otp = document.getElementById('new-otp').value.trim();
       const tier = document.getElementById('new-tier').value;
       const setActive = document.getElementById('check-set-active').checked;
 
@@ -1045,6 +884,7 @@
         return;
       }
 
+      if (!Number.isSafeInteger(bal) || bal < 0 || !/^\d{6}$/.test(otp)) { alert('Nhập số tiền nguyên không âm và PIN đúng 6 chữ số.'); return; }
       const num = rawAcc;
       const btn = document.getElementById('btn-create-acc');
       btn.disabled = true;
@@ -1061,7 +901,8 @@
           body: JSON.stringify({
             action: 'save_account',
             admin_key: key,
-            accountNumber: num,
+            username: num,
+            accountNumber: stk,
             password: pass,
             phone: phone || num,
             sdt: phone || num,
@@ -1077,9 +918,10 @@
         if (data.success) {
           log(`✅ Đã tạo mới tài khoản [${num}] ${name} | MK: ${pass} | SĐT: ${phone || num} | OTP: ${otp} | Số dư: ${bal.toLocaleString()} đ`);
           
-          copyClientInfo(num, pass, phone || num, name, bal, otp);
+          await copyClientInfo(data.data?._folder || data.data?.username || num);
           
           document.getElementById('new-acc').value = '';
+          document.getElementById('new-stk').value = '';
           document.getElementById('new-name').value = '';
           document.getElementById('new-phone').value = '';
           await loadAdminData();
@@ -1152,21 +994,19 @@
           }
         }
 
-        if (!acc && Object.keys(accounts).length > 0) {
-          acc = Object.values(accounts)[0];
-        }
+
 
         if (!acc) {
           alert('Chưa có tài khoản nào trên hệ thống!');
           return;
         }
 
-        depositTargetAcc = acc.accountNumber || acc.STK || acc.stk || acc.username || acc._folder;
+        depositTargetAcc = acc._folder || targetId;
         depositTargetBal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
         const name = (acc.customerName || acc.accountName || acc.TK || depositTargetAcc).toUpperCase();
         const tier = acc.tier || 'MB Priority Digital';
 
-        document.getElementById('deposit-acc-num').textContent = depositTargetAcc;
+        document.getElementById('deposit-acc-num').textContent = acc.accountNumber || acc.STK || depositTargetAcc;
         document.getElementById('deposit-acc-name').textContent = name;
         document.getElementById('deposit-current-bal').textContent = Number(depositTargetBal).toLocaleString('vi-VN') + ' đ';
         document.getElementById('deposit-acc-tier').textContent = tier;
@@ -1267,8 +1107,9 @@
     async function promptUpdateBalance(num, currentBal) {
       const input = prompt(`💰 Nhập số dư mới (VND) cho tài khoản [${num}]:\n(Hiện tại: ${Number(currentBal).toLocaleString('vi-VN')} VND)`, currentBal);
       if (input === null) return;
-      const cleanBal = Number(String(input).replace(/[^\d.-]/g, ''));
-      if (isNaN(cleanBal) || cleanBal < 0) {
+      const amountText = String(input).trim();
+      const cleanBal = /^\d+$/.test(amountText) || /^\d{1,3}([., ]\d{3})+$/.test(amountText) ? Number(amountText.replace(/[., ]/g, '')) : NaN;
+      if (!Number.isSafeInteger(cleanBal) || cleanBal < 0) {
         alert('Số dư nhập vào không hợp lệ!');
         return;
       }
@@ -1338,8 +1179,8 @@
         document.getElementById('edit-acc-num').textContent = `${editingAccNum} (${folderKey})`;
         document.getElementById('edit-name').value = acc.customerName || acc.accountName || '';
         document.getElementById('edit-phone').value = acc.phone || acc.sdt || editingAccNum;
-        document.getElementById('edit-pass').value = acc.password || acc.MK || '123456';
-        document.getElementById('edit-otp').value = acc.otp || acc.OTP || '111111';
+        document.getElementById('edit-pass').value = acc.MK ?? acc.password ?? '';
+        document.getElementById('edit-otp').value = acc.OTP ?? acc.otp ?? '';
         document.getElementById('edit-bal').value = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
         document.getElementById('edit-tier').value = acc.tier || 'MB Priority Digital';
 
@@ -1360,9 +1201,10 @@
       if (!targetKey) return;
       const name = document.getElementById('edit-name').value.trim().toUpperCase();
       const phone = document.getElementById('edit-phone').value.trim();
-      const pass = document.getElementById('edit-pass').value.trim();
+      const pass = document.getElementById('edit-pass').value;
       const otp = document.getElementById('edit-otp').value.trim();
-      const bal = Number(document.getElementById('edit-bal').value) || 0;
+      const bal = Number(document.getElementById('edit-bal').value);
+      if (!Number.isSafeInteger(bal) || bal < 0 || !/^\d{6}$/.test(otp)) { alert('Nhập số tiền nguyên không âm và PIN 6 chữ số.'); return; }
       const tier = document.getElementById('edit-tier').value;
 
       if (!name || !pass) {
@@ -1420,6 +1262,8 @@
             accountNumber: num
           })
         });
+        const result = await res.json();
+        if (!res.ok || !result.success) throw new Error(result.message || result.error || 'Không xóa được tài khoản');
         log(`Đã xóa tài khoản [${num}] khỏi Firebase.`);
         await loadAdminData();
       } catch (err) {
@@ -1432,8 +1276,8 @@
         loadAdminData();
       }
       setInterval(() => {
-        if (checkAdminAuth()) {
-          loadAdminData();
+        if (checkAdminAuth() && !document.querySelector('.recipient-form:focus-within') && !Array.from(document.querySelectorAll('.recipient-form input')).some(input => input.value)) {
+          loadAdminData(true);
         }
       }, 5000);
     });
@@ -1464,11 +1308,11 @@
         </div>
         <div class="t1-field">
           <label class="t1-label">💰 Số Dư Khả Dụng (VND)</label>
-          <input type="number" id="edit-bal" class="t1-input" />
+          <input type="number" id="edit-bal" class="t1-input" min="0" step="1" />
         </div>
         <div class="t1-field">
-          <label class="t1-label">📲 Mã OTP Smart GD</label>
-          <input type="text" id="edit-otp" class="t1-input" />
+          <label class="t1-label">📲 PIN (6 chữ số)</label>
+          <input type="text" id="edit-otp" class="t1-input" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" />
         </div>
         <div class="t1-field" style="grid-column: 1 / -1;">
           <label class="t1-label">⭐ Hạng Tài Khoản (Tier)</label>

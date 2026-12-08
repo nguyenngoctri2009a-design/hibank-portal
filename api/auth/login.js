@@ -44,9 +44,8 @@ function resolveAccount(accountsMap, query, activeAccount) {
   if (query) {
     const q = String(query).trim();
     const qLower = q.toLowerCase();
-    const qClean = q.replace(/\D/g, '');
 
-    if (accountsMap[q]) return accountsMap[q];
+    if (Object.hasOwn(accountsMap, q)) return accountsMap[q];
 
     for (const [key, acc] of Object.entries(accountsMap)) {
       if (key.toLowerCase() === qLower) return acc;
@@ -60,23 +59,10 @@ function resolveAccount(accountsMap, query, activeAccount) {
     for (const acc of Object.values(accountsMap)) {
       const stk = String(acc.STK || acc.accountNumber || acc.stk || '').toLowerCase();
       if (stk === qLower) return acc;
-      if (qClean && stk.replace(/\D/g, '') === qClean) return acc;
-    }
-
-    for (const acc of Object.values(accountsMap)) {
-      const p = String(acc.phone || acc.sdt || '').replace(/\D/g, '');
-      if (qClean && p === qClean) return acc;
-    }
-
-    if (activeAccount && accountsMap[activeAccount]) {
-      return accountsMap[activeAccount];
-    }
-    const keys = Object.keys(accountsMap);
-    if (keys.length > 0) {
-      return accountsMap[keys[0]];
     }
 
     return null;
+
   }
 
   if (activeAccount && accountsMap[activeAccount]) {
@@ -101,6 +87,7 @@ function buildAccountResponse(acc, token) {
 
   const userAccount = {
     id: 1,
+    _folder: folder,
     username: acc.TK || acc.username || folder,
     accountNumber: num,
     account_number: num,
@@ -314,7 +301,7 @@ export default async function handler(req, res) {
     req.headers['x-pin'] ||
     req.query?.password ||
     ''
-  ).trim();
+  );
 
   const { accountsMap, activeAccount } = await getLiveAccountsMap();
 
@@ -345,8 +332,8 @@ export default async function handler(req, res) {
     }
 
     // Kiểm tra mật khẩu (hỗ trợ MK / password)
-    const expectedPass = String(matched.MK || matched.password || '123456').trim();
-    if (expectedPass.toLowerCase() !== passParam.toLowerCase() && expectedPass !== passParam) {
+    const expectedPass = String(matched.MK ?? matched.password ?? '');
+    if (expectedPass !== passParam) {
       return res.status(401).json({
         success: false,
         code: 1,

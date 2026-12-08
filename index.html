@@ -603,6 +603,8 @@
 
     let currentSession = null;
     let lastBalance = null;
+    const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function sessionFolder() { return currentSession?._folder || currentSession?.username || currentSession?.TK || ''; }
 
     // =========================================================================
     // 1. QUẢN LÝ ĐĂNG NHẬP THÀNH VIÊN
@@ -612,17 +614,13 @@
       if (saved) {
         try {
           const sess = JSON.parse(saved);
-          const uName = sess.username || sess.TK || '';
+          const uName = sess._folder || sess.username || sess.TK || '';
           const accNum = sess.accountNumber || sess.stk || sess.STK || uName;
 
           // Xác thực ngay với Firebase realtime: nếu tài khoản đã xóa thì hủy phiên
-          const [uRes, aRes] = await Promise.all([
-            uName ? fetch(`${FIREBASE_ROOT}/${uName}.json?ts=${Date.now()}`, { cache: 'no-store' }) : Promise.resolve(null),
-            accNum ? fetch(`${FIREBASE_ROOT}/${accNum}.json?ts=${Date.now()}`, { cache: 'no-store' }) : Promise.resolve(null)
-          ]);
-          const uData = (uRes && uRes.ok) ? await uRes.json() : null;
-          const aData = (aRes && aRes.ok) ? await aRes.json() : null;
-          const liveData = uData || aData;
+          const response = uName ? await fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '.json?ts=' + Date.now(), { cache: 'no-store' }) : null;
+          if (response && !response.ok) throw new Error('Không tải được tài khoản');
+          const liveData = response ? await response.json() : null;
 
           if (liveData && (liveData.TK || liveData.username || liveData.STK || liveData.accountNumber)) {
             currentSession = { ...sess, ...liveData };
@@ -650,6 +648,8 @@
     function memberLogout() {
       localStorage.removeItem('mb_member_session');
       currentSession = null;
+      lastBalance = null;
+      document.getElementById('recipients-tbody').innerHTML = '';
       showLoginView();
     }
 
@@ -657,7 +657,7 @@
     document.getElementById('member-login-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const user = document.getElementById('login-user').value.trim();
-      const pass = document.getElementById('login-pass').value.trim();
+      const pass = document.getElementById('login-pass').value;
       const errBox = document.getElementById('login-error');
       const btn = document.getElementById('btn-login-submit');
 
@@ -718,19 +718,14 @@
     // =========================================================================
     async function loadUserAccount(silent = false) {
       if (!currentSession) return;
-      const uName = currentSession.username || currentSession.TK || '';
+      const uName = sessionFolder();
       const accNum = currentSession.accountNumber || currentSession.stk || currentSession.STK || uName;
 
       try {
-        const [directRes, numRes] = await Promise.all([
-          uName ? fetch(`${FIREBASE_ROOT}/${uName}.json?ts=${Date.now()}`, { cache: 'no-store' }) : Promise.resolve(null),
-          accNum ? fetch(`${FIREBASE_ROOT}/${accNum}.json?ts=${Date.now()}`, { cache: 'no-store' }) : Promise.resolve(null)
-        ]);
-
-        let accData = (directRes && directRes.ok) ? await directRes.json() : null;
-        if (!accData && numRes && numRes.ok) {
-          accData = await numRes.json();
-        }
+        const response = await fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '.json?ts=' + Date.now(), { cache: 'no-store' });
+        if (!response.ok) throw new Error('Không tải được tài khoản');
+        const accData = await response.json();
+        if (uName !== sessionFolder()) return;
 
         // NẾU TÀI KHOẢN ĐÃ BỊ XÓA TRÊN FIREBASE: ĐĂNG XUẤT NGAY LẬP TỨC!
         if (!accData || (!accData.accountNumber && !accData.stk && !accData.STK && !accData.username && !accData.TK)) {
@@ -745,6 +740,8 @@
         const phone = accData.phone || accData.sdt || currentSession.phone || num;
         const otp = accData.otp || accData.OTP || currentSession.otp || '111111';
 
+        if (uName !== sessionFolder()) return;
+        currentSession = { ...currentSession, ...accData };
         // Cập nhật giao diện
         document.getElementById('user-greeting-name').textContent = name;
         document.getElementById('user-greeting-acc').textContent = num;
@@ -776,14 +773,12 @@
       const tbody = document.getElementById('recipients-tbody');
       if (!tbody) return;
       try {
-        const uName = (currentSession && (currentSession.username || currentSession.TK)) ? (currentSession.username || currentSession.TK) : '';
-        const [mbRecRes, userRecRes] = await Promise.all([
-          fetch(`${FIREBASE_MB}/recipients.json?ts=${Date.now()}`, { cache: 'no-store' }),
-          uName ? fetch(`${FIREBASE_ROOT}/${uName}/recipients.json?ts=${Date.now()}`, { cache: 'no-store' }) : Promise.resolve(null)
-        ]);
-        const mbRec = (mbRecRes && mbRecRes.ok) ? (await mbRecRes.json()) || {} : {};
-        const userRec = (userRecRes && userRecRes.ok) ? (await userRecRes.json()) || {} : {};
-        const allRecs = { ...mbRec, ...userRec };
+        const uName = sessionFolder();
+        if (!uName) return;
+        const userRecRes = await fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '/recipients.json?ts=' + Date.now(), { cache: 'no-store' });
+        if (!userRecRes.ok) throw new Error('Không tải được danh bạ riêng');
+        const allRecs = (await userRecRes.json()) || {};
+        if (uName !== sessionFolder()) return;
 
         const entries = Object.entries(allRecs);
         if (entries.length === 0) {
@@ -802,7 +797,7 @@
         let index = 1;
 
         for (const [key, item] of entries) {
-          if (!item || !item.accountNumber) continue;
+          if (!item || !/^\d+$/.test(String(item.accountNumber)) || !/^[A-Z0-9]+$/.test(item.bankCode || 'MB')) continue;
           const uniqueId = `${item.bankCode || 'MB'}_${item.accountNumber}`;
           if (rendered.has(uniqueId)) continue;
           rendered.add(uniqueId);
@@ -816,7 +811,7 @@
               <td style="font-weight: 750; color: #64748b;">#${index++}</td>
               <td><span class="t1-pill t1-pill-bank">${bank}</span></td>
               <td style="font-family: monospace; font-weight: 700; color: #0284c7; font-size: 14px;">${acc}</td>
-              <td style="font-weight: 800; color: #0f172a;">${name}</td>
+              <td style="font-weight: 800; color: #0f172a;">${escapeHtml(name)}</td>
               <td style="text-align: center;">
                 <button class="t1-btn t1-btn-danger" onclick="deleteRecipient('${acc}', '${bank}')">
                   Xóa
@@ -858,7 +853,8 @@
         return;
       }
 
-      const cleanAcc = acc.replace(/\D/g, '');
+      const cleanAcc = acc;
+      if (!/^\d+$/.test(cleanAcc)) { alert('STK chỉ được gồm chữ số.'); return; }
       const payload = {
         accountNumber: cleanAcc,
         bankCode: bank,
@@ -872,30 +868,15 @@
       btn.textContent = 'Đang lưu lên Firebase...';
 
       try {
-        const uName = (currentSession && (currentSession.username || currentSession.TK)) ? (currentSession.username || currentSession.TK) : '';
-        const calls = [
-          fetch(`${FIREBASE_MB}/recipients/${cleanAcc}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }),
-          fetch(`${FIREBASE_MB}/recipients/${bank}_${cleanAcc}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          })
-        ];
-        if (uName) {
-          calls.push(fetch(`${FIREBASE_ROOT}/${uName}/recipients/${bank}_${cleanAcc}.json`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          }));
-        }
-        await Promise.all(calls);
+        const uName = sessionFolder();
+        if (!uName) return;
+        const response = await fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '/recipients/' + bank + '_' + cleanAcc + '.json', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error('Không lưu được STK cho acc này');
 
         log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`);
-        alert(`✅ ĐÃ LƯU THÀNH CÔNG!\n\nNgân hàng: ${bank}\nSố tài khoản: ${cleanAcc}\nTên thụ hưởng: ${name}\n\nKhi mở App MB Bank chuyển tiền đến số này, App sẽ tự động hiển thị chính xác tên ${name}.`);
+        alert(`Đã lưu STK riêng cho acc ${uName}:\n${bank} · ${cleanAcc} · ${name}`);
         document.getElementById('rec-acc').value = '';
         document.getElementById('rec-name').value = '';
         await loadRecipientsList();
@@ -912,16 +893,13 @@
       if (!confirm(`Xác nhận xóa tài khoản [${bank}] ${acc} khỏi danh bạ thụ hưởng trên Firebase?`)) return;
       try {
         const cleanAcc = acc.replace(/\D/g, '');
-        const uName = (currentSession && (currentSession.username || currentSession.TK)) ? (currentSession.username || currentSession.TK) : '';
-        const calls = [
-          fetch(`${FIREBASE_MB}/recipients/${cleanAcc}.json`, { method: 'DELETE' }),
-          fetch(`${FIREBASE_MB}/recipients/${bank}_${cleanAcc}.json`, { method: 'DELETE' })
-        ];
-        if (uName) {
-          calls.push(fetch(`${FIREBASE_ROOT}/${uName}/recipients/${bank}_${cleanAcc}.json`, { method: 'DELETE' }));
-          calls.push(fetch(`${FIREBASE_ROOT}/${uName}/recipients/${cleanAcc}.json`, { method: 'DELETE' }));
-        }
-        await Promise.all(calls);
+        const uName = sessionFolder();
+        if (!uName) return;
+        const responses = await Promise.all([
+          fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '/recipients/' + bank + '_' + cleanAcc + '.json', { method: 'DELETE' }),
+          fetch(FIREBASE_ROOT + '/' + encodeURIComponent(uName) + '/recipients/' + cleanAcc + '.json', { method: 'DELETE' })
+        ]);
+        if (responses.some(response => !response.ok)) throw new Error('Không xóa được STK riêng');
         log(`Đã xóa người nhận [${bank}] ${acc} khỏi Firebase.`);
         await loadRecipientsList();
       } catch (err) {
@@ -931,18 +909,18 @@
 
     async function testLookup() {
       const bank = document.getElementById('rec-bank').value;
-      const acc = document.getElementById('rec-acc').value.trim() || '0987654321';
+      const acc = document.getElementById('rec-acc').value.trim();
       const display = document.getElementById('test-result-display');
       display.textContent = `Đang tra cứu từ API: /api/app/find_bank?account_number=${acc}&bank_code=${bank}...`;
 
       try {
-        const res = await fetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}`);
+        const res = await fetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}&owner=${encodeURIComponent(sessionFolder())}`);
         const data = await res.json();
         if (data && data.success) {
-          display.innerHTML = `✅ Kết quả phản hồi App MB: <strong style="color:#059669; font-size:15px;">${data.account_name || data.customerName}</strong> [${data.bank_name || bank}]`;
+          display.textContent = `Kết quả danh bạ riêng: ${data.account_name || data.customerName} [${data.bank_name || bank}]`;
           log(`Tra cứu thử [${bank}] ${acc} ➔ ${data.account_name}`);
         } else {
-          display.innerHTML = `❌ Phản hồi App MB: <strong style="color:#dc2626;">${data.message || 'Tài khoản không tồn tại'}</strong>`;
+          display.textContent = data.message || 'Tài khoản không tồn tại';
           log(`Tra cứu thử [${bank}] ${acc} ➔ Không tồn tại`);
         }
       } catch (err) {
@@ -1030,6 +1008,5 @@
       </button>
     </div>
   </div>
-  </script>
 </body>
 </html>

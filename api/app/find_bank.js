@@ -8,74 +8,20 @@ import { logApiHit } from '../_log.js';
 const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
 const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 
-const recipientCache = new Map();
-const CACHE_TTL = 3000;
-
-async function lookupFirebaseRecipient(query, bankCode) {
-  const cacheKey = `${bankCode}_${query}`;
-  const cached = recipientCache.get(cacheKey);
-  if (cached && (Date.now() - cached.time < CACHE_TTL)) {
-    return cached.name;
+async function lookupFirebaseRecipient(query, bankCode, owner) {
+  const response = await fetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Không tải được danh bạ');
+  const root = (await response.json()) || {};
+  const folder = String(owner || root.mbbank?.active_account || '').trim();
+  const account = root[folder];
+  if (!account || typeof account !== 'object') return null;
+  const recipient = account.recipients?.[bankCode + '_' + query];
+  if (recipient && String(recipient.bankCode || 'MB') === bankCode) return String(recipient.customerName || recipient.accountName || '').trim().toUpperCase() || null;
+  const legacy = account.recipients?.[query];
+  if (legacy && String(legacy.bankCode || 'MB') === bankCode) return String(legacy.customerName || legacy.accountName || '').trim().toUpperCase() || null;
+  if (bankCode === String(account.bankCode || 'MB') && String(account.STK || account.accountNumber || account.stk || '') === query) {
+    return String(account.customerName || account.accountName || '').trim().toUpperCase() || null;
   }
-
-  const cleanNum = String(query || '').replace(/\D/g, '');
-  const qLower = String(query || '').toLowerCase();
-
-  try {
-    const [bankRes, cleanRes, rootRes] = await Promise.all([
-      fetch(`${FIREBASE_URL}/recipients/${bankCode}_${query}.json?ts=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`${FIREBASE_URL}/recipients/${query}.json?ts=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`${FIREBASE_BASE}/.json?ts=${Date.now()}`, { cache: 'no-store' })
-    ]);
-
-    if (bankRes.ok) {
-      const data = await bankRes.json();
-      if (data && (data.customerName || data.accountName)) {
-        const name = (data.customerName || data.accountName).trim().toUpperCase();
-        recipientCache.set(cacheKey, { name, time: Date.now() });
-        return name;
-      }
-    }
-    if (cleanRes.ok) {
-      const data = await cleanRes.json();
-      if (data && (data.customerName || data.accountName)) {
-        const name = (data.customerName || data.accountName).trim().toUpperCase();
-        recipientCache.set(cacheKey, { name, time: Date.now() });
-        return name;
-      }
-    }
-    if (rootRes.ok) {
-      const rootData = await rootRes.json();
-      if (rootData && typeof rootData === 'object') {
-        for (const [k, v] of Object.entries(rootData)) {
-          if (!v || typeof v !== 'object') continue;
-
-          // Kiểm tra nếu k hoặc STK hoặc TK trùng với query
-          const stk = String(v.STK || v.accountNumber || v.stk || '').trim();
-          const stkNum = stk.replace(/\D/g, '');
-          const tk = String(v.TK || v.username || '').toLowerCase();
-          const kLower = k.toLowerCase();
-
-          if (kLower === qLower || tk === qLower || (cleanNum && stkNum === cleanNum) || stk === query) {
-            const name = String(v.customerName || v.accountName || v.TK || k).trim().toUpperCase();
-            recipientCache.set(cacheKey, { name, time: Date.now() });
-            return name;
-          }
-
-          // Kiểm tra subfolder recipients trong mục tài khoản đó
-          if (v.recipients && typeof v.recipients === 'object') {
-            const rec = v.recipients[`${bankCode}_${query}`] || v.recipients[query] || (cleanNum ? (v.recipients[`${bankCode}_${cleanNum}`] || v.recipients[cleanNum]) : null);
-            if (rec && (rec.customerName || rec.accountName)) {
-              const name = String(rec.customerName || rec.accountName).trim().toUpperCase();
-              recipientCache.set(cacheKey, { name, time: Date.now() });
-              return name;
-            }
-          }
-        }
-      }
-    }
-  } catch (e) {}
-
   return null;
 }
 
@@ -159,7 +105,6 @@ export default async function handler(req, res) {
 
   const clean = accNum;
   const bankCode = String(body.bank_code || body.bankCode || b.bank_code || b.bankCode || req.query?.bank_code || req.query?.bankCode || 'MB').toUpperCase();
-  const customNameParam = body.account_name || body.accountName || body.customerName || b.account_name || b.accountName || req.query?.name;
 
   if (!accNum) {
     return res.status(200).json({
@@ -175,16 +120,10 @@ export default async function handler(req, res) {
   }
 
   let resolvedName = null;
-
-  if (customNameParam && typeof customNameParam === 'string' && customNameParam.trim().length > 1) {
-    resolvedName = customNameParam.trim().toUpperCase();
-  } else {
-    resolvedName = await lookupFirebaseRecipient(accNum, bankCode);
-  }
-
-  if (!resolvedName && (accNum === '2' || accNum.replace(/\D/g, '') === '2')) {
-    resolvedName = 'TRI';
-  }
+  try {
+    const owner = body.owner || b.owner || req.query?.owner || urlParams.owner || '';
+    resolvedName = await lookupFirebaseRecipient(accNum, bankCode, owner);
+  } catch (error) { return res.status(503).json({ success: false, message: error.message }); }
 
   if (!resolvedName) {
     return res.status(200).json({
