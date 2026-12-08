@@ -247,6 +247,18 @@ export default async function handler(req, res) {
     return res.status(error.status || 503).json({ success: false, status: 'error', code: 1, message: error.message, error: error.message, result: { responseCode: String(error.status || 503), message: error.message } });
   }
 
+  // Built only after the atomic balance/ledger commit succeeded.
+  const accountInfo = {
+    id: txnId, transaction_id: txnId, transactionId: txnId,
+    type: 'OUT', tx_type: 'OUT', transaction_type: 'OUT',
+    is_income: false, isIncome: false,
+    targetAccount: String(senderNum), accountNumber: String(senderNum),
+    amount, balance: newBal, account_balance: newBal, new_balance: newBal,
+    recipientName: receiverName, recipientAcc: targetAcc, sourceAcc: targetAcc,
+    content: desc, description: desc, timestamp: txnRecord.createdAt,
+    simulation: true, notice: simulationNotice
+  };
+
   return res.status(200).json({
     success: true,
     status: 'success',
@@ -261,6 +273,7 @@ export default async function handler(req, res) {
     description: desc,
     noi_dung: desc,
     data: {
+      account_info: accountInfo,
       transactionId: txnId,
       transaction_id: txnId,
       amount: amount,

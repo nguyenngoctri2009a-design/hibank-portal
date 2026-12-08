@@ -449,3 +449,24 @@ test('overlapping profile refreshes share one request and one server balance', a
   finish({ ok: true, status: 200, json: async () => ({ success: true, account: { username: 'alice', accountNumber: '123456', balance: 123 } }) });
   await first; assert.equal(vm.runInContext('currentSession.balance', context), 123);
 });
+
+for (const [initial, amount, expected] of [[500000000, 200000000, 300000000], [545356206, 200000000, 345356206]]) {
+  test('confirmed native notification uses committed ending balance ' + expected, async () => {
+    const db = defaultDb(); db.alice.balance = initial;
+    const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+    const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+    assert.equal(result.statusCode, 200);
+    const event = result.data.data.account_info;
+    assert.equal(event.balance, expected); assert.equal(event.account_balance, expected); assert.equal(event.new_balance, expected);
+    assert.equal(event.balance, db.alice.balance); assert.equal(event.amount, amount);
+    assert.equal(event.type, 'OUT'); assert.equal(event.is_income, false); assert.equal(event.targetAccount, '123456');
+    assert.equal(event.id, result.data.transaction_id); assert.equal(event.simulation, true);
+    assert.ok(event.description.includes('KHÔNG PHẢI TIỀN THẬT'));
+  });
+}
+test('failed commit never returns a confirmed notification payload', async () => {
+  const db = defaultDb(); db.alice.balance = 500000000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(transferSource, db, { failWrites: true }), { account_number: '0777', amount: 200000000, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+  assert.equal(result.statusCode, 503); assert.equal(result.data.data?.account_info, undefined); assert.equal(db.alice.balance, 500000000);
+});
