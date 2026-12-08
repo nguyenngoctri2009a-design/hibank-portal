@@ -343,6 +343,7 @@
       border: 1.5px solid #1e293b;
       box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
     }
+  .transaction-list{display:grid;gap:12px}.transaction-item{border:1px solid #e2e8f0;border-radius:16px;padding:16px;overflow-wrap:anywhere}.transaction-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}.transaction-heading h3{font-size:14px}.transaction-amount{font-size:17px;font-weight:850}.transaction-item p{font-size:13px;margin-top:8px;color:#475569}.transaction-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:#64748b}
   </style>
 </head>
 <body class="t1-theme">
@@ -570,12 +571,20 @@
         </div>
       </section>
 
-      <!-- KHỐI 3: NHẬT KÝ KẾT NỐI & BIẾN ĐỘNG SỐ DƯ (LOG TERMINAL T1) -->
+      <section class="t1-card" aria-labelledby="history-title">
+        <div class="t1-card-header"><div class="t1-card-title" id="history-title">3. Biến động số dư</div>
+          <button type="button" id="btn-refresh-transactions" class="t1-btn t1-btn-secondary">Làm mới</button></div>
+        <p style="font-size:13px;color:var(--t1-text-muted);margin-bottom:14px">Các giao dịch đã ghi nhận của tài khoản đang đăng nhập.</p>
+        <p id="transactions-status" role="status" style="font-size:13px;color:var(--t1-text-muted)"></p>
+        <div id="transactions-list" class="transaction-list"></div>
+      </section>
+
+      <!-- KHỐI 4: NHẬT KÝ KẾT NỐI & BIẾN ĐỘNG SỐ DƯ (LOG TERMINAL T1) -->
       <section class="t1-card t1-card-hover">
         <div class="t1-card-header">
           <div class="t1-card-title">
             <span style="display:inline-block; width:12px; height:12px; background:var(--t1-gold); border-radius:4px;"></span>
-            3. Nhật Ký Kết Nối &amp; Biến Động Số Dư (Inter-App Handover Log)
+            4. Nhật ký kết nối tài khoản
           </div>
         </div>
         <pre id="pipeline-log" class="t1-log-box">// Lắng nghe biến động số dư và kết nối từ App MB Bank realtime...</pre>
@@ -596,6 +605,10 @@
 
     let currentSession = null;
     let lastBalance = null;
+    let historyRequest = 0;
+    let historyInFlight = null;
+    let historySignature = '';
+    let historyCount = 0;
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function authHeaders() { return { Authorization: 'Bearer ' + (currentSession?.token || ''), 'Content-Type': 'application/json' }; }
     function sessionFolder() { return currentSession?._folder || currentSession?.username || currentSession?.TK || ''; }
@@ -604,8 +617,15 @@
       currentSession = null;
       lastBalance = null;
       if (logBox) logBox.textContent = '';
+      historyRequest++;
+      historyInFlight = null;
+      historySignature = '';
+      historyCount = 0;
+      document.getElementById('transactions-list').replaceChildren();
+      document.getElementById('transactions-status').textContent = '';
       document.getElementById('recipients-tbody').innerHTML = '';
       document.getElementById('test-result-display').textContent = '';
+      document.getElementById('btn-test-lookup').disabled = false;
     }
 
     // =========================================================================
@@ -628,6 +648,7 @@
       document.getElementById('portal-view').style.display = 'flex';
       loadUserAccount();
       loadRecipientsList();
+      loadTransactions();
     }
 
     function memberLogout() {
@@ -741,6 +762,61 @@
     // =========================================================================
     // 3. QUẢN LÝ DANH BẠ NGƯỜI THỤ HƯỞNG (ĐÚNG 1 NÚT BẤM)
     // =========================================================================
+    async function loadTransactions() {
+      const token = currentSession?.token;
+      if (!isCurrentSession(token)) return;
+      if (historyInFlight === token) return;
+      historyInFlight = token;
+      const request = ++historyRequest;
+      const status = document.getElementById('transactions-status');
+      const list = document.getElementById('transactions-list');
+      try {
+        const response = await fetch('/api/app/transactions', { headers: authHeaders(), cache: 'no-store' });
+        const data = await response.json();
+        if (!isCurrentSession(token) || request !== historyRequest) return;
+        if (response.status === 401) { memberLogout(); return; }
+        if (!response.ok || !data.success) throw new Error(data.message || 'Không tải được biến động');
+        const records = Array.isArray(data.transactions) ? data.transactions : [];
+        const signature = JSON.stringify(records);
+        if (signature === historySignature) {
+          status.textContent = historyCount ? historyCount + ' giao dịch' : 'Chưa có giao dịch được ghi nhận.';
+          return;
+        }
+        list.replaceChildren();
+        const seen = new Set();
+        for (const item of records) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          const card = document.createElement('article'); card.className = 'transaction-item';
+          const heading = document.createElement('div'); heading.className = 'transaction-heading';
+          const title = document.createElement('h3');
+          title.textContent = String(item.id).startsWith('TXN-INIT-') ? 'Khởi tạo số dư' : item.type === 'OUT' ? 'Chuyển đi' : item.type === 'IN' ? 'Nhận vào' : 'Giao dịch';
+          const amount = document.createElement('span'); amount.className = 'transaction-amount';
+          amount.style.color = item.type === 'OUT' ? '#dc2626' : item.type === 'IN' ? '#047857' : '#334155';
+          amount.textContent = (item.type === 'OUT' ? '−' : item.type === 'IN' ? '+' : '') + Math.abs(Number(item.amount)).toLocaleString('vi-VN') + ' VND';
+          heading.append(title, amount); card.append(heading);
+          if (item.counterparty_name || item.counterparty_account) {
+            const party = document.createElement('p'); party.textContent = [item.counterparty_name, item.counterparty_bank, item.counterparty_account].filter(Boolean).join(' · '); card.append(party);
+          }
+          if (item.description) { const note = document.createElement('p'); note.textContent = item.description; card.append(note); }
+          const meta = document.createElement('div'); meta.className = 'transaction-meta';
+          const date = document.createElement('span'); const parsedDate = new Date(item.createdAt || '');
+          date.textContent = Number.isNaN(parsedDate.getTime()) ? 'Chưa có thời gian ghi nhận' : parsedDate.toLocaleString('vi-VN');
+          const balance = document.createElement('span');
+          balance.textContent = item.balance === null || item.balance === undefined ? '' : 'Số dư sau GD: ' + Number(item.balance).toLocaleString('vi-VN') + ' VND';
+          meta.append(date, balance); card.append(meta); list.append(card);
+        }
+        historySignature = signature;
+        historyCount = seen.size;
+        status.textContent = seen.size ? seen.size + ' giao dịch' : 'Chưa có giao dịch được ghi nhận.';
+      } catch (error) {
+        if (!isCurrentSession(token) || request !== historyRequest) return;
+        status.textContent = 'Không tải được biến động. Bấm Làm mới để thử lại.';
+      } finally {
+        if (historyInFlight === token) historyInFlight = null;
+      }
+    }
+
     async function loadRecipientsList() {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
@@ -787,7 +863,8 @@
               <td style="font-family: monospace; font-weight: 700; color: #0284c7; font-size: 14px;">${acc}</td>
               <td style="font-weight: 800; color: #0f172a;">${escapeHtml(name)}</td>
               <td style="text-align: center;">
-                <button class="t1-btn t1-btn-danger" onclick="deleteRecipient('${acc}', '${bank}')">
+                <button type="button" class="t1-btn t1-btn-secondary" onclick="lookupSavedRecipient('${acc}', '${bank}')">Tra cứu</button>
+                <button type="button" class="t1-btn t1-btn-danger" onclick="deleteRecipient('${acc}', '${bank}')">
                   Xóa
                 </button>
               </td>
@@ -855,9 +932,8 @@
 
         log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`, logSession);
         alert(`Đã lưu STK riêng cho acc ${uName}:\n${bank} · ${cleanAcc} · ${name}`);
-        document.getElementById('rec-acc').value = '';
-        document.getElementById('rec-name').value = '';
         await loadRecipientsList();
+        await testLookup();
       } catch (err) {
         if (!isCurrentSession(logSession)) return;
         log(`❌ Lỗi lưu Firebase: ${err.message}`, logSession);
@@ -889,19 +965,32 @@
       }
     }
 
+    function lookupSavedRecipient(accountNumber, bank) {
+      document.getElementById('rec-acc').value = accountNumber;
+      document.getElementById('rec-bank').value = bank;
+      return testLookup();
+    }
+
     async function testLookup() {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
       const bank = document.getElementById('rec-bank').value;
-      const acc = document.getElementById('rec-acc').value.trim();
+      const acc = document.getElementById('rec-acc').value.replace(/\s+/g, '');
       const display = document.getElementById('test-result-display');
-      display.textContent = `Đang tra cứu từ API: /api/app/find_bank?account_number=${acc}&bank_code=${bank}...`;
+      if (!/^\d+$/.test(acc)) {
+        display.textContent = 'Nhập STK cần tra cứu hoặc bấm Tra cứu cạnh người nhận đã lưu.';
+        return;
+      }
+      const button = document.getElementById('btn-test-lookup');
+      button.disabled = true;
+      display.textContent = 'Đang tra cứu STK ' + acc + ' trong danh bạ của acc này…';
 
       try {
         const res = await fetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}&owner=${encodeURIComponent(sessionFolder())}`, { headers: authHeaders() });
         const data = await res.json();
         if (!isCurrentSession(logSession)) return;
-        if (data && data.success) {
+        if (res.status === 401) { memberLogout(); return; }
+        if (res.ok && data && data.success) {
           display.textContent = `Kết quả danh bạ riêng: ${data.account_name || data.customerName} [${data.bank_name || bank}]`;
           log(`Tra cứu thử [${bank}] ${acc} ➔ ${data.account_name}`, logSession);
         } else {
@@ -910,7 +999,9 @@
         }
       } catch (err) {
         if (!isCurrentSession(logSession)) return;
-        display.textContent = 'Lỗi tra cứu: ' + err.message;
+        display.textContent = 'Không tra cứu được. Vui lòng thử lại.';
+      } finally {
+        if (isCurrentSession(logSession)) button.disabled = false;
       }
     }
 
@@ -949,6 +1040,7 @@
     }
 
     document.getElementById('btn-save-rec')?.addEventListener('click', saveRecipient);
+    document.getElementById('btn-refresh-transactions')?.addEventListener('click', loadTransactions);
     document.getElementById('btn-refresh-rec')?.addEventListener('click', loadRecipientsList);
     document.getElementById('btn-test-lookup')?.addEventListener('click', testLookup);
 
@@ -959,6 +1051,7 @@
       setInterval(() => {
           if (currentSession) {
           loadUserAccount(true);
+          loadTransactions();
         }
       }, 2500);
     });

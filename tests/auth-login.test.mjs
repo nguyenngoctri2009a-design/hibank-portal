@@ -66,8 +66,8 @@ test('database failure cannot become a successful login', async () => {
 
 function memberContext(response = { ok: false, data: { success: false, message: 'Sai thông tin' } }) {
   const elements = new Map(); const storage = new Map([['mb_member_session', JSON.stringify(account)]]);
-  const getElementById = id => { if (!elements.has(id)) elements.set(id, { value: '', style: {}, addEventListener(event, callback) { this[event] = callback; } }); return elements.get(id); };
-  const context = vm.createContext({ document: { getElementById }, window: { addEventListener() {} }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
+  const getElementById = id => { if (!elements.has(id)) elements.set(id, { value: '', style: {}, children: [], replaceChildren(...items) { this.children = items; }, append(...items) { this.children.push(...items); }, addEventListener(event, callback) { this[event] = callback; } }); return elements.get(id); };
+  const context = vm.createContext({ document: { getElementById, createElement: tag => ({ tag, style: {}, children: [], append(...items) { this.children.push(...items); } }) }, window: { addEventListener() {} }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
   new vm.Script(memberSource).runInContext(context);
   return { context, getElementById, storage };
 }
@@ -215,4 +215,50 @@ test('late lookup response from A cannot appear in B log or result', async () =>
   await pending;
   assert.ok(!getElementById('pipeline-log').textContent.includes('ALICE'));
   assert.equal(getElementById('test-result-display').textContent, '');
+});
+
+test('history returns recorded IN/OUT entries with original balances and stable IDs', async () => {
+  const db = defaultDb();
+  db.alice.transactions = {
+    first: { type: 'IN', amount: 1000, balance: 1000, createdAt: '2026-12-01T01:00:00Z', description: 'credit' },
+    second: { type: 'OUT', amount: 1000, balance: 0, createdAt: '2026-12-02T01:00:00Z', receiverName: 'ALICE RECIPIENT', receiverAccount: '0777', description: 'debit' }
+  };
+  db.bob.transactions = { other: { type: 'IN', amount: 999, balance: 999 } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(txSource, db), {}, {}, { authorization: 'Bearer ' + login.data.token }, 'GET');
+  assert.equal(result.statusCode, 200); assert.equal(result.data.transactions.length, 2);
+  assert.equal(result.data.transactions[0].id, 'second'); assert.equal(result.data.transactions[0].type, 'OUT');
+  assert.equal(result.data.transactions[0].balance, 0); assert.equal(result.data.transactions[1].balance, 1000);
+  assert.equal(result.data.transactions[0].counterparty_account, '0777');
+  assert.equal(result.data.transactions.some(item => item.id === 'other'), false);
+});
+test('empty history does not invent a deposit from the current balance', async () => {
+  const db = defaultDb();
+  const login = await invoke(apiContext(loginSource, db), { username: 'bob', password: 'Bob Pass' });
+  const result = await invoke(apiContext(txSource, db), {}, {}, { authorization: 'Bearer ' + login.data.token }, 'GET');
+  assert.equal(result.data.total, 0); assert.equal(result.data.transactions.length, 0);
+});
+test('blank recipient lookup explains what to select without sending an empty request', async () => {
+  const { context, getElementById } = memberContext(); let calls = 0;
+  context.fetch = async () => { calls++; throw new Error('should not fetch'); };
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' };", context);
+  await vm.runInContext('testLookup()', context);
+  assert.equal(calls, 0); assert.ok(getElementById('test-result-display').textContent.includes('Nhập STK'));
+});
+test('saved recipient lookup preserves the leading zero and selects its bank', async () => {
+  const { context, getElementById } = memberContext(); let requested;
+  context.fetch = async url => { requested = url; return { ok: true, status: 200, json: async () => ({ success: true, account_name: 'SAVED NAME' }) }; };
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' };", context);
+  await vm.runInContext("lookupSavedRecipient('0886189378', 'MB')", context);
+  assert.equal(getElementById('rec-acc').value, '0886189378'); assert.equal(getElementById('rec-bank').value, 'MB');
+  assert.ok(requested.includes('account_number=0886189378')); assert.ok(getElementById('test-result-display').textContent.includes('SAVED NAME'));
+});
+test('old account history cannot render after switching account', async () => {
+  const { context, getElementById } = memberContext(); let finish;
+  context.fetch = () => new Promise(resolve => { finish = resolve; });
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' };", context);
+  const pending = vm.runInContext('loadTransactions()', context);
+  vm.runInContext("memberLogout(); currentSession = { username: 'bob', token: 'session-b' };", context);
+  finish({ ok: true, status: 200, json: async () => ({ success: true, transactions: [{ id: 'alice-tx', type: 'OUT', amount: 10 }] }) });
+  await pending; assert.equal(getElementById('transactions-list').children.length, 0);
 });

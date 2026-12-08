@@ -9,125 +9,32 @@ import { authenticatedAccount, loadAccounts as getLiveAccountsMap } from '../../
 const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 
-async function getStoredTransactions(acc, folder) {
-  const accNum = acc.STK || acc.accountNumber || acc.stk || folder;
-  const name = String(acc.customerName || acc.accountName || acc.TK || folder).trim().toUpperCase();
-  const bal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
-  const createdAt = acc.updatedAt || new Date().toISOString();
-
-  const initialTransaction = {
-    id: `TXN-INIT-${folder}`,
-    accountNumber: accNum,
-    account_number: accNum,
-    stk: accNum,
-    type: 'IN',
-    amount: bal,
-    balance: bal,
-    so_tien: bal,
-    counterparty_name: 'NGAN HANG TMCP QUAN DOI (MB)',
-    counterpartyName: 'NGAN HANG TMCP QUAN DOI (MB)',
-    counterparty_bank: 'MB',
-    counterpartyBank: 'MB',
-    senderName: 'NGAN HANG TMCP QUAN DOI (MB)',
-    sender_name: 'NGAN HANG TMCP QUAN DOI (MB)',
-    customerName: name,
-    customer_name: name,
-    custName: name,
-    accountName: name,
-    account_name: name,
-    fullName: name,
-    full_name: name,
-    description: `Khoi tao so du ban dau: +${Number(bal).toLocaleString('vi-VN')} VND`,
-    noi_dung: `Khoi tao so du ban dau: +${Number(bal).toLocaleString('vi-VN')} VND`,
-    noidung: `Khoi tao so du ban dau: +${Number(bal).toLocaleString('vi-VN')} VND`,
-    remark: `Khoi tao so du ban dau: +${Number(bal).toLocaleString('vi-VN')} VND`,
-    created_at: createdAt,
-    createdAt: createdAt
-  };
-
-  try {
-    const directTxRes = await fetch(`${FIREBASE_BASE}/${folder}/transactions.json?ts=${Date.now()}`, { cache: 'no-store' });
-    let data = directTxRes.ok ? await directTxRes.json() : null;
-
-    if (data && typeof data === 'object') {
-      const customList = Object.values(data)
-        .filter(t => t && typeof t === 'object')
-        .map(t => {
-          const tid = t.id || t.transaction_id || t.transactionId || t.trans_id || `TXN-${Date.now()}`;
-          const tType = (t.type || t.transaction_type || t.transactionType || 'OUT').toUpperCase();
-          const tAmt = Number(t.amount || t.so_tien || t.soTien || 0);
-          const tBal = Number(t.balance !== undefined ? t.balance : (t.new_balance !== undefined ? t.new_balance : bal));
-          const tDate = t.createdAt || t.created_at || t.transaction_date || t.transactionDate || new Date().toISOString();
-          const tDesc = t.description || t.noi_dung || t.noidung || t.remark || t.transaction_note || t.transactionNote || `${name} giao dich`;
-
-          return {
-            id: tid,
-            transaction_id: tid,
-            transactionId: tid,
-            trans_id: tid,
-            transactionCode: tid,
-            transaction_code: tid,
-            accountNumber: accNum,
-            account_number: accNum,
-            stk: accNum,
-            so_tai_khoan: accNum,
-            type: tType,
-            transaction_type: tType,
-            transactionType: tType,
-            amount: tAmt,
-            so_tien: tAmt,
-            soTien: tAmt,
-            balance: tBal,
-            new_balance: tBal,
-            account_balance: tBal,
-            accountBalance: tBal,
-            available_balance: tBal,
-            availableBalance: tBal,
-            current_balance: tBal,
-            currentBalance: tBal,
-            counterparty_name: t.receiverName || t.counterparty_name || t.counterpartyName || 'NGAN HANG TMCP QUAN DOI (MB)',
-            counterpartyName: t.receiverName || t.counterparty_name || t.counterpartyName || 'NGAN HANG TMCP QUAN DOI (MB)',
-            counterparty_bank: t.bankCode || t.counterparty_bank || t.counterpartyBank || 'MB',
-            counterpartyBank: t.bankCode || t.counterparty_bank || t.counterpartyBank || 'MB',
-            senderName: t.senderName || t.sender_name || name,
-            sender_name: t.senderName || t.sender_name || name,
-            customerName: name,
-            customer_name: name,
-            custName: name,
-            accountName: name,
-            account_name: name,
-            fullName: name,
-            full_name: name,
-            description: tDesc,
-            noi_dung: tDesc,
-            noidung: tDesc,
-            remark: tDesc,
-            transaction_note: tDesc,
-            transactionNote: tDesc,
-            created_at: tDate,
-            createdAt: tDate,
-            transaction_date: tDate,
-            transactionDate: tDate
-          };
-        });
-
-      if (customList.length > 0) {
-        const sorted = customList.sort((a, b) => new Date(b.createdAt || b.created_at).getTime() - new Date(a.createdAt || a.created_at).getTime());
-        if (sorted[0]) {
-          sorted[0].balance = bal;
-          sorted[0].new_balance = bal;
-          sorted[0].account_balance = bal;
-          sorted[0].available_balance = bal;
-          sorted[0].accountBalance = bal;
-          sorted[0].availableBalance = bal;
-          sorted[0].currentBalance = bal;
-        }
-        return sorted;
-      }
-    }
-  } catch (e) {}
-
-  return [initialTransaction];
+function getStoredTransactions(acc, folder) {
+  const number = String(acc.STK || acc.accountNumber || acc.stk || folder);
+  const records = acc.transactions;
+  if (!records || typeof records !== 'object') return [];
+  return Object.entries(records).filter(([, item]) => item && typeof item === 'object')
+    .map(([key, item]) => {
+      const id = String(item.id || item.transaction_id || item.transactionId || item.trans_id || key);
+      const type = String(item.type || item.transaction_type || item.transactionType || 'UNKNOWN').toUpperCase();
+      const amount = Number(item.amount ?? item.so_tien ?? item.soTien);
+      const rawBalance = item.balance ?? item.new_balance ?? item.account_balance;
+      const balance = rawBalance === undefined || rawBalance === null ? null : Number(rawBalance);
+      const date = item.createdAt || item.created_at || item.transaction_date || item.transactionDate || null;
+      const description = String(item.description || item.noi_dung || item.noidung || item.remark || item.transaction_note || item.transactionNote || '');
+      const counterpartyName = String(item.counterparty_name || item.counterpartyName || (type === 'IN' ? item.senderName || item.sender_name : item.receiverName || item.receiver_name) || '');
+      const counterpartyAccount = String(item.counterparty_account || item.counterpartyAccount || (type === 'IN' ? item.senderAccount || item.sender_account : item.receiverAccount || item.receiver_account) || '');
+      const bank = String(item.counterparty_bank || item.counterpartyBank || item.bankCode || item.bank_code || '');
+      return { id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
+        accountNumber: number, account_number: number, stk: number, so_tai_khoan: number,
+        type, transaction_type: type, transactionType: type, amount, so_tien: amount, soTien: amount,
+        balance: Number.isFinite(balance) ? balance : null, new_balance: Number.isFinite(balance) ? balance : null,
+        account_balance: Number.isFinite(balance) ? balance : null,
+        counterparty_name: counterpartyName, counterpartyName, counterparty_account: counterpartyAccount, counterpartyAccount,
+        counterparty_bank: bank, counterpartyBank: bank, description, noi_dung: description,
+        createdAt: date, created_at: date, transaction_date: date, transactionDate: date };
+    }).filter(item => Number.isFinite(item.amount))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 }
 
 export default async function handler(req, res) {
