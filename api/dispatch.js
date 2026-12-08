@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { updateBalanceAtomically, markSimulationResponse } from '../lib/session.js';
 async function firebaseFetch(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) throw new Error("Không thể đọc/lưu dữ liệu (" + response.status + ")");
@@ -53,6 +55,7 @@ function resolveAccount(accountsMap, query) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -71,7 +74,7 @@ export default async function handler(req, res) {
       const { accountsMap } = await getLiveAccountsMap();
       return res.status(200).json({ success: true, code: 0, accounts: accountsMap });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -113,28 +116,17 @@ export default async function handler(req, res) {
       }
 
       const folder = acc._folder || acc.TK || acc.username || accKey;
-      const currentBal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
-      const newBal = currentBal + addAmount;
+      let currentBal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
+      let newBal = currentBal + addAmount;
 
-      const senderName = String(body.senderName || body.sender_name || body.counterparty_name || 'NGAN HANG TMCP QUAN DOI (MB)').trim().toUpperCase();
+      const senderName = String(body.senderName || body.sender_name || body.counterparty_name || 'DEMO ADMIN').trim().toUpperCase();
       const senderBank = String(body.senderBank || body.sender_bank || body.counterparty_bank || 'MB').trim();
       const senderAcc = String(body.senderAccount || body.sender_account || '').trim();
       const note = String(body.description || body.noi_dung || body.note || `Nhan tien tu ${senderName}: +${addAmount.toLocaleString('vi-VN')} VND`).trim();
 
-      const patchData = {
-        balance: newBal,
-        TIEN: newBal,
-        accountBalance: newBal,
-        availableBalance: newBal,
-        currentBalance: newBal,
-        so_tien: newBal,
-        soTien: newBal,
-        updatedAt: new Date().toISOString()
-      };
-
       const now = new Date();
-      const txnId = `TXN-${now.getTime()}`;
-      const txnRecord = {
+      const txnId = `TXN-${now.getTime()}-${randomBytes(8).toString('hex')}`;
+      let txnRecord = {
         ownerAccountId: folder,
         ownerAccountNumber: String(acc.STK || acc.accountNumber || folder),
         id: txnId,
@@ -189,11 +181,10 @@ export default async function handler(req, res) {
         transactionDate: now.toISOString()
       };
 
-      const updates = { ...patchData };
-      updates['transactions/' + txnId] = txnRecord;
-      await firebaseFetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates)
-      });
+      const committed = await updateBalanceAtomically(folder, balance => balance + addAmount, txnRecord);
+      currentBal = committed.previousBalance;
+      newBal = committed.balance;
+      txnRecord = committed.transaction;
 
       return res.status(200).json({
         success: true,
@@ -208,7 +199,7 @@ export default async function handler(req, res) {
         transaction: txnRecord
       });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -230,19 +221,8 @@ export default async function handler(req, res) {
       const oldBal = typeof acc?.balance === 'number' ? acc.balance : (typeof acc?.TIEN === 'number' ? acc.TIEN : 0);
       const diff = newBal - oldBal;
 
-      const patchData = {
-        balance: newBal,
-        TIEN: newBal,
-        accountBalance: newBal,
-        availableBalance: newBal,
-        currentBalance: newBal,
-        so_tien: newBal,
-        soTien: newBal,
-        updatedAt: new Date().toISOString()
-      };
-
       const now = new Date();
-      const txnId = `TXN-${now.getTime()}`;
+      const txnId = `TXN-${now.getTime()}-${randomBytes(8).toString('hex')}`;
       const txnRecord = {
         ownerAccountId: folder,
         ownerAccountNumber: String(acc.STK || acc.accountNumber || folder),
@@ -270,12 +250,12 @@ export default async function handler(req, res) {
         availableBalance: newBal,
         current_balance: newBal,
         currentBalance: newBal,
-        counterparty_name: 'NGAN HANG TMCP QUAN DOI (MB)',
-        counterpartyName: 'NGAN HANG TMCP QUAN DOI (MB)',
+        counterparty_name: 'DEMO ADMIN',
+        counterpartyName: 'DEMO ADMIN',
         counterparty_bank: 'MB',
         counterpartyBank: 'MB',
-        senderName: 'NGAN HANG TMCP QUAN DOI (MB)',
-        sender_name: 'NGAN HANG TMCP QUAN DOI (MB)',
+        senderName: 'DEMO ADMIN',
+        sender_name: 'DEMO ADMIN',
         customerName: acc?.customerName || 'NGUYEN NGOC TRI',
         customer_name: acc?.customerName || 'NGUYEN NGOC TRI',
         accountName: acc?.customerName || 'NGUYEN NGOC TRI',
@@ -304,11 +284,7 @@ export default async function handler(req, res) {
         transactionDate: now.toISOString()
       };
 
-      const updates = { ...patchData };
-      if (diff !== 0) updates['transactions/' + txnId] = txnRecord;
-      await firebaseFetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates)
-      });
+      await updateBalanceAtomically(folder, () => newBal, { ...txnRecord, type: 'ADJUST' });
 
       return res.status(200).json({
         success: true,
@@ -318,7 +294,7 @@ export default async function handler(req, res) {
         TIEN: newBal
       });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -376,7 +352,7 @@ export default async function handler(req, res) {
         data: { ...existing, ...updateData }
       });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -402,7 +378,7 @@ export default async function handler(req, res) {
 
       return res.status(200).json({ success: true, code: 0, message: `Đã xóa hoàn toàn tài khoản ${folder}` });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -421,7 +397,7 @@ export default async function handler(req, res) {
       }
       return res.status(200).json({ success: true, code: 0, message: 'Đã xóa toàn bộ lịch sử giao dịch' });
     } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
+      return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
     }
   }
 
@@ -533,6 +509,6 @@ export default async function handler(req, res) {
       data: accountRecord
     });
   } catch (err) {
-    return res.status(500).json({ success: false, code: 500, error: err.message });
+    return res.status(err.status || 500).json({ success: false, code: err.status || 500, error: err.message });
   }
 }

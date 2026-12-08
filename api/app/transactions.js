@@ -1,4 +1,4 @@
-import { authenticatedAccount, loadAccounts as getLiveAccountsMap } from '../../lib/session.js';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank Transactions API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -46,6 +46,7 @@ function getStoredTransactions(acc, folder) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');

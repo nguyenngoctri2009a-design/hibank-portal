@@ -1,4 +1,4 @@
-import { issueSession } from '../../lib/session.js';
+import { issueSession, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank Authentication API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -194,6 +194,7 @@ function buildAccountResponse(acc, token) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
   // Do not send credentials or authentication headers to the request log.
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

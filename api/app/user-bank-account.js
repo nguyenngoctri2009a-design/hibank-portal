@@ -1,4 +1,4 @@
-import { authenticatedAccount, loadAccounts as getLiveAccountsMap } from '../../lib/session.js';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank User Bank Account API
  * Returns primary bank account information for App MB
@@ -84,6 +84,7 @@ function mapAccountObject(acc, id = 1, isDefault = true) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

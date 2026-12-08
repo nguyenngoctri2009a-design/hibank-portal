@@ -115,7 +115,7 @@ function getAdminKey() {
         const result = await response.json();
         if (!response.ok || !result.success || !result.accounts?.[key]) throw new Error('Không tải được tài khoản để sao chép');
         const a = accountInfo(key, result.accounts[key]);
-        const text = ['THÔNG TIN TÀI KHOẢN', 'Link đăng nhập: ' + new URL('./', location.href).href,
+        const text = ['MÔ PHỎNG — KHÔNG PHẢI TIỀN THẬT', 'THÔNG TIN TÀI KHOẢN', 'Link đăng nhập: ' + new URL('./', location.href).href,
           'Tên đăng nhập: ' + a.username, 'Mật khẩu: ' + a.password, 'PIN: ' + a.pin,
           'Số tài khoản: ' + a.number, 'Chủ tài khoản: ' + a.name, 'Số điện thoại: ' + a.phone,
           'Số dư: ' + a.balance.toLocaleString('vi-VN') + ' VND'].join('\n');

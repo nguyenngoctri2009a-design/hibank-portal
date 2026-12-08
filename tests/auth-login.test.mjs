@@ -21,10 +21,14 @@ function apiContext(source, db, options = {}) {
     let parent = db;
     for (const key of parts.slice(0, -1)) { if (method !== 'GET') parent[key] ||= {}; parent = parent?.[key]; }
     const key = parts.at(-1);
+    const snapshot = structuredClone(parts.length ? parent?.[key] ?? null : db);
+    const etag = value => '"' + createHash('sha256').update(JSON.stringify(value)).digest('hex') + '"';
+    const version = etag(snapshot);
+    if (init.headers?.['if-match'] && init.headers['if-match'] !== etag(parts.length ? parent?.[key] ?? null : db)) return { ok: false, status: 412 };
     if (method === 'PUT') parent[key] = JSON.parse(init.body);
     if (method === 'PATCH') { for (const [updateKey, value] of Object.entries(JSON.parse(init.body))) { let target = parent[key]; const path = updateKey.split('/'); for (const segment of path.slice(0, -1)) target = target[segment] ||= {}; target[path.at(-1)] = value; } }
     if (method === 'DELETE') delete parent[key];
-    return { ok: true, status: 200, json: async () => structuredClone(parts.length ? parent?.[key] ?? null : db) };
+    return { ok: true, status: 200, headers: { get: name => name.toLowerCase() === 'etag' && !options.noEtag ? version : null }, json: async () => snapshot };
   } });
   new vm.Script(sessionSource).runInContext(context);
   context.getLiveAccountsMap = context.loadAccounts;
@@ -309,4 +313,68 @@ test('new account cannot reuse an existing account number', async () => {
   const db = defaultDb();
   const result = await invoke(apiContext(dispatchSource, db), { action: 'save_account', username: 'charlie', accountNumber: '123456', password: '123456', otp: '000123', balance: 0 }, {}, { 'x-admin-key': '2009' });
   assert.equal(result.statusCode, 409); assert.equal(db.charlie, undefined);
+});
+
+// App/web simulator balance synchronization regressions.
+test('receiver account_number is not treated as the authenticated sender', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+  assert.equal(result.statusCode, 200); assert.equal(result.data.balance, 900);
+  assert.equal(db.alice.balance, 900); assert.equal(db.bob.balance, 500);
+  assert.equal(result.data.simulation, true); assert.ok(result.data.notice.includes('KHÔNG PHẢI TIỀN THẬT'));
+});
+test('admin deposit is returned by the same app account API and history', async () => {
+  const db = defaultDb();
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  const deposit = await invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: '123456', amount: 250 }, {}, { 'x-admin-key': '2009' });
+  assert.equal(deposit.statusCode, 200); assert.equal(deposit.data.newBalance, 250);
+  const profile = await invoke(apiContext(bankSource, db), {}, {}, headers, 'GET');
+  assert.equal(profile.data.account.balance, 250); assert.equal(db.bob.balance, 500);
+  const history = await invoke(apiContext(txSource, db), {}, {}, headers, 'GET');
+  assert.equal(history.data.transactions.length, 1); assert.equal(history.data.transactions[0].amount, 250);
+  assert.ok(history.data.transactions[0].description.includes('KHÔNG PHẢI TIỀN THẬT'));
+  assert.equal(db.alice.available_balance, 250); assert.equal(db.alice.TIEN, 250);
+});
+test('simultaneous app debit and admin deposit preserve both balance changes and records', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const [debit, deposit] = await Promise.all([
+    invoke(apiContext(transferSource, db), { account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token }),
+    invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: 'alice', amount: 250 }, {}, { 'x-admin-key': '2009' })
+  ]);
+  assert.equal(debit.statusCode, 200); assert.equal(deposit.statusCode, 200);
+  assert.equal(db.alice.balance, 1150); assert.equal(db.alice.TIEN, 1150);
+  assert.equal(Object.values(db.alice.transactions).length, 2); assert.equal(db.bob.balance, 500);
+});
+test('concurrent debits cannot spend the same balance twice', async () => {
+  const db = defaultDb(); db.alice.balance = 100;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const results = await Promise.all([1,2].map(() => invoke(apiContext(transferSource, db), { account_number: '0777', amount: 80, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token })));
+  assert.deepEqual(results.map(r => r.statusCode).sort(), [200,400]);
+  assert.equal(db.alice.balance, 20); assert.equal(Object.keys(db.alice.transactions).length, 1);
+});
+test('missing ETag refuses a balance write instead of overwriting another update', async () => {
+  const db = defaultDb(); db.alice.balance = 1000;
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const result = await invoke(apiContext(transferSource, db, { noEtag: true }), { account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+  assert.equal(result.statusCode, 503); assert.equal(db.alice.balance, 1000); assert.equal(db.alice.transactions, undefined);
+});
+test('admin deposit rejects overflow without changing the account', async () => {
+  const db = defaultDb(); db.alice.balance = Number.MAX_SAFE_INTEGER;
+  const result = await invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: 'alice', amount: 1 }, {}, { 'x-admin-key': '2009' });
+  assert.equal(result.statusCode, 400); assert.equal(db.alice.balance, Number.MAX_SAFE_INTEGER);
+});
+test('GET cannot cause an app balance mutation', async () => {
+  const db = defaultDb();
+  const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount: 100, pin: '001234' }, {}, {}, 'GET');
+  assert.equal(result.statusCode, 405); assert.equal(result.calls.length, 0);
+});
+test('member and admin pages visibly disclose simulated money', async () => {
+  for (const page of ['index.html','admin.html']) {
+    const html = await fs.readFile(new URL('../' + page, import.meta.url), 'utf8');
+    assert.ok(html.includes('MÔ PHỎNG — KHÔNG PHẢI TIỀN THẬT'));
+    assert.ok(html.includes('simulation-notice'));
+  }
 });
