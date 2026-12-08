@@ -1,4 +1,4 @@
-import { logApiHit } from '../_log.js';
+import { issueSession } from '../../lib/session.js';
 /**
  * MB Bank Authentication API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -10,69 +10,28 @@ const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 const IGNORED_ROOT_KEYS = new Set(['mbbank', 'api_logs', 'recipients', 'transactions', 'logs', 'config']);
 
 async function getLiveAccountsMap() {
-  const map = {};
-  let active = '';
-  try {
-    const [rootRes, mbRes] = await Promise.all([
-      fetch(`${FIREBASE_BASE}/.json?ts=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`${FIREBASE_URL}.json?ts=${Date.now()}`, { cache: 'no-store' })
-    ]);
-    const rootData = rootRes.ok ? (await rootRes.json()) || {} : {};
-    const mbData = mbRes.ok ? (await mbRes.json()) || {} : {};
-
-    // 1. Quét các mục tài khoản độc lập tại gốc Firebase (VD: /83860106209)
-    for (const [k, v] of Object.entries(rootData)) {
-      if (!IGNORED_ROOT_KEYS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-        const hasIdent = Boolean(v.TK || v.username || v.STK || v.accountNumber || v.stk);
-        const hasAuth = Boolean(v.MK || v.password || v.pass);
-        const hasBalance = typeof v.balance === 'number' || typeof v.TIEN === 'number' || v.balance !== undefined || v.TIEN !== undefined;
-        if (hasIdent && (hasAuth || hasBalance)) {
-          map[k] = { ...v, _folder: k };
-        }
-      }
+  const response = await fetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Không đọc được dữ liệu tài khoản');
+  const root = (await response.json()) || {};
+  const accountsMap = {};
+  for (const [key, value] of Object.entries(root)) {
+    if (IGNORED_ROOT_KEYS.has(key) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+    if ((value.TK || value.username || value.STK || value.accountNumber) && (value.MK || value.password)) {
+      accountsMap[key] = { ...value, _folder: key };
     }
-
-    if (mbData.active_account) {
-      active = String(mbData.active_account).trim();
-    }
-  } catch (e) {}
-
-  return { accountsMap: map, activeAccount: active };
+  }
+  return { accountsMap };
 }
 
-function resolveAccount(accountsMap, query, activeAccount) {
-  if (query) {
-    const q = String(query).trim();
-    const qLower = q.toLowerCase();
-
-    if (Object.hasOwn(accountsMap, q)) return accountsMap[q];
-
-    for (const [key, acc] of Object.entries(accountsMap)) {
-      if (key.toLowerCase() === qLower) return acc;
-    }
-
-    for (const acc of Object.values(accountsMap)) {
-      const u = String(acc.TK || acc.username || '').toLowerCase();
-      if (u === qLower) return acc;
-    }
-
-    for (const acc of Object.values(accountsMap)) {
-      const stk = String(acc.STK || acc.accountNumber || acc.stk || '').toLowerCase();
-      if (stk === qLower) return acc;
-    }
-
-    return null;
-
-  }
-
-  if (activeAccount && accountsMap[activeAccount]) {
-    return accountsMap[activeAccount];
-  }
-  const keys = Object.keys(accountsMap);
-  if (keys.length > 0) {
-    return accountsMap[keys[0]];
-  }
-  return null;
+function resolveAccount(accountsMap, query) {
+  const value = String(query || '').trim().toLowerCase();
+  if (!value) return null;
+  const entries = Object.entries(accountsMap);
+  // Exact usernames take precedence over account numbers and phone numbers.
+  const identity = entries.filter(([key, account]) => [key, account.TK, account.username].some(item => item && String(item).toLowerCase() === value));
+  if (identity.length) return identity.length === 1 ? identity[0][1] : null;
+  const aliases = entries.filter(([, account]) => [account.STK, account.accountNumber, account.stk, account.phone, account.sdt].some(item => item && String(item).toLowerCase() === value));
+  return aliases.length === 1 ? aliases[0][1] : null;
 }
 
 function buildAccountResponse(acc, token) {
@@ -82,7 +41,6 @@ function buildAccountResponse(acc, token) {
   const bal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
   const otp = String(acc.OTP || acc.otp || '111111').trim();
   const phone = String(acc.phone || acc.sdt || num).trim();
-  const pass = String(acc.MK || acc.password || '123456').trim();
   const tier = acc.tier || 'MB Priority Digital';
 
   const userAccount = {
@@ -134,7 +92,6 @@ function buildAccountResponse(acc, token) {
     otpCode: otp,
     smart_otp: otp,
     smartOtp: otp,
-    password: pass,
     tier: tier,
     bankCode: 'MB',
     bank_code: 'MB',
@@ -237,7 +194,7 @@ function buildAccountResponse(acc, token) {
 }
 
 export default async function handler(req, res) {
-  logApiHit('login.js', req);
+  // Do not send credentials or authentication headers to the request log.
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -303,70 +260,20 @@ export default async function handler(req, res) {
     ''
   );
 
-  const { accountsMap, activeAccount } = await getLiveAccountsMap();
-
-  // NẾU CÓ GỬI MẬT KHẨU HOẶC TÀI KHOẢN -> BẮT BUỘC KIỂM TRA MẬT KHẨU
-  if (passParam || userParam) {
-    const matched = userParam 
-      ? resolveAccount(accountsMap, userParam, null) 
-      : resolveAccount(accountsMap, null, activeAccount);
-
-    if (!matched) {
-      return res.status(401).json({
-        success: false,
-        code: 404,
-        status: 'error',
-        message: 'Tài khoản không tồn tại trên hệ thống Firebase. Vui lòng kiểm tra lại.',
-        result: { responseCode: '404', message: 'Tài khoản không tồn tại' }
-      });
+  if (!userParam || !passParam) {
+    return res.status(401).json({ success: false, code: 401, message: 'Vui lòng nhập đầy đủ tài khoản và mật khẩu' });
+  }
+  try {
+    const { accountsMap } = await getLiveAccountsMap();
+    const matched = resolveAccount(accountsMap, userParam);
+    const expectedPass = matched ? String(matched.MK ?? matched.password ?? '') : '';
+    if (!matched || !expectedPass || expectedPass !== passParam) {
+      return res.status(401).json({ success: false, code: 401, message: 'Tài khoản hoặc mật khẩu không chính xác' });
     }
-
-    if (!passParam) {
-      return res.status(401).json({
-        success: false,
-        code: 1,
-        status: 'error',
-        message: 'Vui lòng nhập mật khẩu đăng nhập',
-        result: { responseCode: '401', message: 'Vui lòng nhập mật khẩu đăng nhập' }
-      });
-    }
-
-    // Kiểm tra mật khẩu (hỗ trợ MK / password)
-    const expectedPass = String(matched.MK ?? matched.password ?? '');
-    if (expectedPass !== passParam) {
-      return res.status(401).json({
-        success: false,
-        code: 1,
-        status: 'error',
-        message: 'Mật khẩu không chính xác. Vui lòng kiểm tra lại mật khẩu do Admin cấp.',
-        result: { responseCode: '401', message: 'Mật khẩu không chính xác' }
-      });
-    }
-
-    // ĐĂNG NHẬP THÀNH CÔNG: Tự động kích hoạt tài khoản này làm active_account
-    const folder = matched._folder || matched.TK || matched.username;
-    const token = `tok_mb_${folder}_${Date.now()}`;
-    await fetch(`${FIREBASE_URL}/active_account.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(folder)
-    }).catch(() => {});
-
+    // Login does not select a shared account for other devices.
+    const token = await issueSession(matched);
     return res.status(200).json(buildAccountResponse(matched, token));
+  } catch (error) {
+    return res.status(503).json({ success: false, code: 503, message: 'Không xác thực được tài khoản. Vui lòng thử lại.' });
   }
-
-  // NẾU APP MỞ LÊN KHÔNG GỬI CREDENTIALS: Lấy đúng tài khoản active trên Firebase
-  const effectiveAcc = resolveAccount(accountsMap, null, activeAccount);
-  if (!effectiveAcc) {
-    return res.status(200).json({
-      success: false,
-      code: 404,
-      status: 'error',
-      message: 'Hệ thống chưa có tài khoản nào được tạo trên Firebase.'
-    });
-  }
-
-  const folder = effectiveAcc._folder || effectiveAcc.TK || effectiveAcc.username;
-  const token = `autotok_mb_${folder}_${Date.now()}`;
-  return res.status(200).json(buildAccountResponse(effectiveAcc, token));
 }

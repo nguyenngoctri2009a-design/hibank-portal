@@ -1,4 +1,4 @@
-import { logApiHit } from '../_log.js';
+import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
 /**
  * MB Bank Find Bank & Beneficiary Lookup API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -12,7 +12,7 @@ async function lookupFirebaseRecipient(query, bankCode, owner) {
   const response = await fetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
   if (!response.ok) throw new Error('Không tải được danh bạ');
   const root = (await response.json()) || {};
-  const folder = String(owner || root.mbbank?.active_account || '').trim();
+  const folder = String(owner || '').trim();
   const account = root[folder];
   if (!account || typeof account !== 'object') return null;
   const recipient = account.recipients?.[bankCode + '_' + query];
@@ -26,7 +26,7 @@ async function lookupFirebaseRecipient(query, bankCode, owner) {
 }
 
 export default async function handler(req, res) {
-  logApiHit('find_bank.js', req);
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -121,8 +121,11 @@ export default async function handler(req, res) {
 
   let resolvedName = null;
   try {
+    const { accountsMap } = await loadAccounts();
     const owner = body.owner || b.owner || req.query?.owner || urlParams.owner || '';
-    resolvedName = await lookupFirebaseRecipient(accNum, bankCode, owner);
+    const account = await authenticatedAccount(req, accountsMap, owner, '');
+    if (!account) return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập đúng tài khoản' });
+    resolvedName = await lookupFirebaseRecipient(accNum, bankCode, account._folder);
   } catch (error) { return res.status(503).json({ success: false, message: error.message }); }
 
   if (!resolvedName) {

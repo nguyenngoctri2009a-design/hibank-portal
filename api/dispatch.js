@@ -16,37 +16,16 @@ const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 const IGNORED_ROOT_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'balance', 'active_account', 'mbbank', 'api_logs', 'recipients', 'transactions', 'logs', 'config']);
 
 async function getLiveAccountsMap() {
-  const rawMap = {};
-  let active = '';
-  try {
-    const [rootRes, mbRes] = await Promise.all([
-      firebaseFetch(`${FIREBASE_BASE}/.json?ts=${Date.now()}`, { cache: 'no-store' }),
-      firebaseFetch(`${FIREBASE_URL}.json?ts=${Date.now()}`, { cache: 'no-store' })
-    ]);
-    const rootData = rootRes.ok ? (await rootRes.json()) || {} : {};
-    const mbData = mbRes.ok ? (await mbRes.json()) || {} : {};
-
-    // 1. Quét các mục tài khoản độc lập tại gốc Firebase (VD: /83860106209)
-    for (const [k, v] of Object.entries(rootData)) {
-      if (!IGNORED_ROOT_KEYS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-        const hasIdent = Boolean(v.TK || v.username || v.STK || v.accountNumber || v.stk);
-        const hasAuth = Boolean(v.MK || v.password || v.pass);
-        const hasBalance = typeof v.balance === 'number' || typeof v.TIEN === 'number' || v.balance !== undefined || v.TIEN !== undefined;
-        if (hasIdent && (hasAuth || hasBalance)) {
-          rawMap[k] = { ...v, _folder: k };
-        }
-      }
-    }
-
-    if (mbData.active_account) {
-      active = String(mbData.active_account).trim();
-    }
-  } catch (e) { throw e; }
-
-  return { accountsMap: rawMap, activeAccount: active };
+  const response = await firebaseFetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
+  const root = (await response.json()) || {};
+  const accountsMap = {};
+  for (const [key, value] of Object.entries(root)) {
+    if (!IGNORED_ROOT_KEYS.has(key) && value && typeof value === 'object' && !Array.isArray(value) && (value.TK || value.username || value.STK || value.accountNumber) && (value.MK || value.password)) accountsMap[key] = { ...value, _folder: key };
+  }
+  return { accountsMap };
 }
 
-function resolveAccount(accountsMap, query, activeAccount) {
+function resolveAccount(accountsMap, query) {
   if (query) {
     const q = String(query).trim();
     const qLower = q.toLowerCase();
@@ -70,13 +49,6 @@ function resolveAccount(accountsMap, query, activeAccount) {
     return null;
   }
 
-  if (activeAccount && accountsMap[activeAccount]) {
-    return accountsMap[activeAccount];
-  }
-  const keys = Object.keys(accountsMap);
-  if (keys.length > 0) {
-    return accountsMap[keys[0]];
-  }
   return null;
 }
 
@@ -94,25 +66,10 @@ export default async function handler(req, res) {
 
   // GET: Fetch all accounts and active account from Firebase
   if (req.method === 'GET') {
+    if (String(req.headers['x-admin-key'] || '') !== '2009') return res.status(401).json({ success: false, message: 'Vui lòng xác thực quản trị viên' });
     try {
-      const { accountsMap, activeAccount } = await getLiveAccountsMap();
-      const currentActive = resolveAccount(accountsMap, null, activeAccount) || {};
-      const actualBal = typeof currentActive.balance === 'number' 
-        ? currentActive.balance 
-        : (typeof currentActive.TIEN === 'number' ? currentActive.TIEN : 0);
-      const actualName = currentActive.customerName || currentActive.accountName || currentActive.TK || 'THÀNH VIÊN MB';
-      const actualNum = currentActive.STK || currentActive.accountNumber || currentActive.stk || currentActive._folder || '';
-
-      return res.status(200).json({
-        success: true,
-        code: 0,
-        active_account: activeAccount,
-        activeAccount: activeAccount,
-        accounts: accountsMap,
-        balance: actualBal,
-        customerName: actualName,
-        accountNumber: actualNum
-      });
+      const { accountsMap } = await getLiveAccountsMap();
+      return res.status(200).json({ success: true, code: 0, accounts: accountsMap });
     } catch (err) {
       return res.status(500).json({ success: false, code: 500, error: err.message });
     }
@@ -135,38 +92,6 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, code: 0, message: 'Xác thực thành công' });
   }
 
-  // ACTION: SET ACTIVE ACCOUNT
-  if (action === 'set_active') {
-    const rawKey = body.accountNumber || body.account_number || body.stk || body.username || '';
-    const accKey = String(rawKey).trim();
-    if (!accKey) {
-      return res.status(400).json({ success: false, code: 400, message: 'Thiếu số tài khoản / username' });
-    }
-
-    try {
-      const { accountsMap } = await getLiveAccountsMap();
-      const acc = resolveAccount(accountsMap, accKey, null);
-      if (!acc) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' });
-      const folder = acc._folder;
-
-      await firebaseFetch(`${FIREBASE_URL}/active_account.json`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(folder)
-      });
-
-      return res.status(200).json({
-        success: true,
-        code: 0,
-        message: `Đã kích hoạt tài khoản ${folder} làm tài khoản chính`,
-        active_account: folder,
-        account: acc
-      });
-    } catch (err) {
-      return res.status(500).json({ success: false, code: 500, error: err.message });
-    }
-  }
-
   // ACTION: DEPOSIT / ADD FUNDS TO ACCOUNT (CỘNG TIỀN VÀO TÀI KHOẢN)
   if (action === 'deposit' || action === 'add_funds' || action === 'cong_tien') {
     const rawKey = body.accountNumber || body.account_number || body.stk || body.username || '';
@@ -181,7 +106,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      const { accountsMap, activeAccount } = await getLiveAccountsMap();
+      const { accountsMap } = await getLiveAccountsMap();
       const acc = resolveAccount(accountsMap, accKey, null);
       if (!acc) {
         return res.status(404).json({ success: false, code: 404, message: 'Không tìm thấy thông tin tài khoản trên hệ thống' });
@@ -268,16 +193,6 @@ export default async function handler(req, res) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patchData)
         }),
-        activeAccount === folder ? firebaseFetch(`${FIREBASE_URL}/balance.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newBal)
-        }) : Promise.resolve(),
-        activeAccount === folder ? firebaseFetch(`${FIREBASE_BASE}/balance.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newBal)
-        }) : Promise.resolve(),
         firebaseFetch(`${FIREBASE_BASE}/${folder}/transactions/${txnId}.json`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -313,7 +228,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      const { accountsMap, activeAccount } = await getLiveAccountsMap();
+      const { accountsMap } = await getLiveAccountsMap();
       const acc = resolveAccount(accountsMap, accKey, null);
       if (!acc) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' });
       const folder = acc._folder;
@@ -398,16 +313,6 @@ export default async function handler(req, res) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patchData)
         }),
-        activeAccount === folder ? firebaseFetch(`${FIREBASE_URL}/balance.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newBal)
-        }) : Promise.resolve(),
-        activeAccount === folder ? firebaseFetch(`${FIREBASE_BASE}/balance.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newBal)
-        }) : Promise.resolve(),
         diff !== 0 ? firebaseFetch(`${FIREBASE_BASE}/${folder}/transactions/${txnId}.json`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -493,7 +398,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, code: 400, message: 'Thiếu số tài khoản' });
     }
     try {
-      const { accountsMap, activeAccount } = await getLiveAccountsMap();
+      const { accountsMap } = await getLiveAccountsMap();
       const acc = resolveAccount(accountsMap, accKey, null);
       if (!acc) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản' });
       const folder = acc._folder;
@@ -503,15 +408,7 @@ export default async function handler(req, res) {
         Promise.resolve()
       ]);
 
-      if (activeAccount === folder || activeAccount === accKey) {
-        const remainingKeys = Object.keys(accountsMap).filter(k => k !== folder && k !== accKey);
-        const nextActive = remainingKeys.length > 0 ? remainingKeys[0] : '';
-        await firebaseFetch(`${FIREBASE_URL}/active_account.json`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(nextActive)
-        });
-      }
+
 
       return res.status(200).json({ success: true, code: 0, message: `Đã xóa hoàn toàn tài khoản ${folder}` });
     } catch (err) {
@@ -568,7 +465,6 @@ export default async function handler(req, res) {
   const phone = String(body.phone || body.sdt || stk || username).trim();
   const bal = Number(body.balance ?? body.tien ?? body.TIEN ?? 0);
   const tier = body.tier || 'MB Priority Digital';
-  const setActive = body.set_active !== false;
 
   const nodeKey = username || stk;
   if (!password || !nodeKey || /[.#$\[\]\/\u0000-\u001f\u007f]/.test(nodeKey) || IGNORED_ROOT_KEYS.has(nodeKey) || !Number.isSafeInteger(bal) || bal < 0 || !/^\d{6}$/.test(otp)) {
@@ -635,13 +531,7 @@ export default async function handler(req, res) {
       body: JSON.stringify(accountRecord)
     });
 
-    if (setActive) {
-      await firebaseFetch(`${FIREBASE_URL}/active_account.json`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(nodeKey)
-      });
-    }
+
 
     return res.status(200).json({
       success: true,

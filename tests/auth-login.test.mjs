@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+import { randomBytes, createHash } from 'node:crypto';
+
+const sourceFor = async file => (await fs.readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^import[^\n]+\n/gm, '').replaceAll('export default ', '').replaceAll('export ', '');
+const loginSource = await sourceFor('api/auth/login.js');
+const sessionSource = await sourceFor('lib/session.js');
+const memberHtml = await fs.readFile(new URL('../index.html', import.meta.url), 'utf8');
+const memberSource = memberHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
+const account = { TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '123456', phone: '0900123456', balance: 0, OTP: '001234' };
+
+const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
+function apiContext(source, db, options = {}) {
+  const calls = [];
+  const context = vm.createContext({ randomBytes, createHash, console, fetch: async (url, init = {}) => {
+    const method = init.method || 'GET'; calls.push({ url, method });
+    if (options.failed) return { ok: false, status: 503 };
+    const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    let parent = db;
+    for (const key of parts.slice(0, -1)) { if (method !== 'GET') parent[key] ||= {}; parent = parent?.[key]; }
+    const key = parts.at(-1);
+    if (method === 'PUT') parent[key] = JSON.parse(init.body);
+    if (method === 'PATCH') Object.assign(parent[key], JSON.parse(init.body));
+    if (method === 'DELETE') delete parent[key];
+    return { ok: true, status: 200, json: async () => structuredClone(parts.length ? parent?.[key] ?? null : db) };
+  } });
+  new vm.Script(sessionSource).runInContext(context);
+  context.getLiveAccountsMap = context.loadAccounts;
+  new vm.Script('this.handler = (function () {\n' + source + '\nreturn handler;})()').runInContext(context);
+  return { context, calls };
+}
+async function invoke(api, body = {}, query = {}, headers = {}, method = 'POST') {
+  const result = { setHeader() {}, status(code) { this.statusCode = code; return this; }, json(data) { this.data = data; return this; }, end() { return this; } };
+  await api.context.handler({ method, body, headers, query }, result);
+  return { ...result, calls: api.calls };
+}
+async function request(body, options = {}) {
+  return invoke(apiContext(loginSource, options.accounts || defaultDb(), options), body);
+}
+
+for (const [name, body] of [
+  ['empty credentials', {}], ['missing password', { username: 'alice' }], ['missing username', { password: 'Correct Pass' }],
+  ['unknown account with a valid password', { username: '1111', password: 'Correct Pass' }],
+  ['incorrect password', { username: 'alice', password: 'wrong' }],
+  ['password with incorrect letter case', { username: 'alice', password: 'correct pass' }],
+  ['partial account number', { username: '123', password: 'Correct Pass' }],
+]) test('rejects ' + name, async () => { const result = await request(body); assert.equal(result.statusCode, 401); assert.equal(result.data.success, false); assert.equal(result.data.user, undefined); });
+
+for (const username of ['alice', '123456', '0900123456']) test('accepts exact identity ' + username, async () => {
+  const result = await request({ username, password: 'Correct Pass' });
+  assert.equal(result.statusCode, 200); assert.equal(result.data.user.username, 'alice');
+  assert.equal(result.data.user.otp, '001234'); assert.equal(result.data.user.balance, 0);
+  assert.equal(result.data.user.password, undefined); assert.ok(result.calls.every(call => call.method === 'GET' || call.url.includes('/auth_sessions/')));
+});
+
+test('rejects ambiguous phone aliases', async () => {
+  const result = await request({ username: '0900123456', password: 'Correct Pass' }, { accounts: { alice: account, bob: { ...account, TK: 'bob', username: 'bob', STK: '9999' } } });
+  assert.equal(result.statusCode, 401);
+});
+test('database failure cannot become a successful login', async () => {
+  const result = await request({ username: 'alice', password: 'Correct Pass' }, { failed: true });
+  assert.equal(result.statusCode, 503); assert.equal(result.data.success, false);
+});
+
+function memberContext(response = { ok: false, data: { success: false, message: 'Sai thông tin' } }) {
+  const elements = new Map(); const storage = new Map([['mb_member_session', JSON.stringify(account)]]);
+  const getElementById = id => { if (!elements.has(id)) elements.set(id, { value: '', style: {}, addEventListener(event, callback) { this[event] = callback; } }); return elements.get(id); };
+  const context = vm.createContext({ document: { getElementById }, window: { addEventListener() {} }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
+  new vm.Script(memberSource).runInContext(context);
+  return { context, getElementById, storage };
+}
+
+test('stored profile is not proof of login', () => {
+  const { context, getElementById, storage } = memberContext();
+  vm.runInContext('checkSession()', context);
+  assert.equal(vm.runInContext('currentSession', context), null);
+  assert.equal(getElementById('portal-view').style.display, 'none');
+  assert.equal(getElementById('login-view').style.display, 'flex');
+  assert.equal(storage.has('mb_member_session'), false);
+});
+test('failed credentials do not open the portal', async () => {
+  const { context, getElementById, storage } = memberContext();
+  getElementById('login-user').value = '1111'; getElementById('login-pass').value = '123456';
+  await getElementById('member-login-form').submit({ preventDefault() {} });
+  assert.equal(vm.runInContext('currentSession', context), null);
+  assert.equal(getElementById('portal-view').style.display, 'none');
+  assert.equal(getElementById('login-error').style.display, 'block');
+  assert.equal(storage.has('mb_member_session'), false);
+});
+test('unauthenticated screen contains no shared account or balance banner', () => {
+  assert.equal(memberHtml.includes('App MB Active'), false);
+  assert.equal(memberHtml.includes('updateLoginBanner'), false);
+});
+
+const bankSource = await sourceFor('api/app/user-bank-account.js');
+const txSource = await sourceFor('api/app/transactions.js');
+const transferSource = await sourceFor('api/app/transfer.js');
+const recipientsSource = await sourceFor('api/app/recipients.js');
+const findSource = await sourceFor('api/app/find_bank.js');
+test('A and B sessions remain independent across profile refreshes', async () => {
+  const db = defaultDb();
+  const a = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const b = await invoke(apiContext(loginSource, db), { username: 'bob', password: 'Bob Pass' });
+  assert.notEqual(a.data.token, b.data.token);
+  assert.equal(db.mbbank.active_account, 'bob');
+  for (const [token, username] of [[a.data.token, 'alice'], [b.data.token, 'bob'], [a.data.token, 'alice']]) {
+    const result = await invoke(apiContext(bankSource, db), {}, {}, { authorization: 'Bearer ' + token }, 'GET');
+    assert.equal(result.statusCode, 200); assert.equal(result.data.user.username, username);
+  }
+  const mismatch = await invoke(apiContext(bankSource, db), {}, { username: 'bob' }, { authorization: 'Bearer ' + a.data.token }, 'GET');
+  assert.equal(mismatch.statusCode, 401);
+});
+test('missing, forged, expired and password-invalidated sessions fail closed', async () => {
+  const db = defaultDb();
+  for (const token of ['', 'tok_mb_alice_12345']) {
+    const result = await invoke(apiContext(bankSource, db), {}, {}, token ? { authorization: 'Bearer ' + token } : {}, 'GET');
+    assert.equal(result.statusCode, 401);
+  }
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  db.alice.MK = 'changed';
+  assert.equal((await invoke(apiContext(bankSource, db), {}, {}, headers, 'GET')).statusCode, 401);
+  db.alice.MK = 'Correct Pass';
+  Object.values(db.mbbank.auth_sessions)[0].expiresAt = 1;
+  assert.equal((await invoke(apiContext(bankSource, db), {}, {}, headers, 'GET')).statusCode, 401);
+});
+test('deleted account never falls back to B', async () => {
+  const db = defaultDb();
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  delete db.alice;
+  assert.equal((await invoke(apiContext(bankSource, db), {}, {}, { authorization: 'Bearer ' + login.data.token }, 'GET')).statusCode, 401);
+});
+test('recipient save, lookup, list and delete belong to the token owner', async () => {
+  const db = defaultDb();
+  db.bob.recipients = { MB_777: { accountNumber: '777', bankCode: 'MB', customerName: 'BOB NAME' } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  const payload = { accountNumber: '777', bankCode: 'MB', customerName: 'ALICE NAME' };
+  assert.equal((await invoke(apiContext(recipientsSource, db), payload, {}, headers, 'PUT')).statusCode, 200);
+  assert.equal(db.alice.recipients.MB_777.customerName, 'ALICE NAME');
+  assert.equal(db.bob.recipients.MB_777.customerName, 'BOB NAME');
+  const lookup = await invoke(apiContext(findSource, db), {}, { account_number: '777', bank_code: 'MB' }, headers, 'GET');
+  assert.equal(lookup.data.account_name, 'ALICE NAME');
+  const list = await invoke(apiContext(recipientsSource, db), {}, {}, headers, 'GET');
+  assert.equal(list.data.recipients.MB_777.customerName, 'ALICE NAME');
+  await invoke(apiContext(recipientsSource, db), payload, {}, headers, 'DELETE');
+  assert.equal(db.alice.recipients.MB_777, undefined); assert.equal(db.bob.recipients.MB_777.customerName, 'BOB NAME');
+});
+test('history and transfer reject requests targeting a different account', async () => {
+  const db = defaultDb();
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  const history = await invoke(apiContext(txSource, db), {}, { username: 'bob' }, headers, 'GET');
+  assert.equal(history.statusCode, 401);
+  const transfer = await invoke(apiContext(transferSource, db), { sender_account: 'bob', amount: 1, pin: '001234' }, {}, headers);
+  assert.equal(transfer.statusCode, 401); assert.equal(db.bob.balance, 500);
+});
+test('admin page offers independent accounts without activation', async () => {
+  const html = await fs.readFile(new URL('../admin.html', import.meta.url), 'utf8');
+  assert.equal(/setActiveAccount|check-set-active|Dự Phòng|Kích hoạt/.test(html), false);
+});
+
+const dispatchSource = await sourceFor('api/dispatch.js');
+test('admin create and update keep accounts and balances separate', async () => {
+  const db = defaultDb(); const headers = { 'x-admin-key': '2009' };
+  const create = await invoke(apiContext(dispatchSource, db), { action: 'save_account', username: 'charlie', accountNumber: '333', password: '123456', otp: '000123', balance: 0, customerName: 'CHARLIE' }, {}, headers);
+  assert.equal(create.statusCode, 200); assert.equal(db.charlie.MK, '123456'); assert.equal(db.charlie.OTP, '000123'); assert.equal(db.charlie.balance, 0); assert.equal(db.charlie.recipients, undefined);
+  const update = await invoke(apiContext(dispatchSource, db), { action: 'update_balance', accountNumber: 'bob', balance: 100 }, {}, headers);
+  assert.equal(update.statusCode, 200); assert.equal(db.bob.balance, 100); assert.equal(db.alice.balance, 0); assert.equal(db.mbbank.active_account, 'bob'); assert.equal(db.balance, undefined); assert.equal(db.mbbank.balance, undefined);
+});
+test('shared activation action is no longer available', async () => {
+  const db = defaultDb();
+  const result = await invoke(apiContext(dispatchSource, db), { action: 'set_active', accountNumber: 'alice' }, {}, { 'x-admin-key': '2009' });
+  assert.equal(result.statusCode, 400); assert.equal(db.mbbank.active_account, 'bob');
+});
+test('account list requires the admin key', async () => {
+  const result = await invoke(apiContext(dispatchSource, defaultDb()), {}, {}, {}, 'GET');
+  assert.equal(result.statusCode, 401); assert.equal(result.data.accounts, undefined);
+});

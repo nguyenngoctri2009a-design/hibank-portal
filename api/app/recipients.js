@@ -1,0 +1,25 @@
+import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
+const BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  try {
+    const { accountsMap } = await loadAccounts();
+    const account = await authenticatedAccount(req, accountsMap, null, '');
+    if (!account) return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập lại' });
+    let body = req.body || {};
+    if (typeof body === 'string') body = JSON.parse(body);
+    if (req.method === 'GET') return res.status(200).json({ success: true, recipients: account.recipients || {} });
+    if (!['PUT','DELETE'].includes(req.method)) return res.status(405).json({ success: false });
+    const number = String(body.accountNumber || '').trim();
+    const bank = String(body.bankCode || 'MB').trim().toUpperCase();
+    const name = String(body.customerName || '').trim().toUpperCase();
+    if (!/^\d+$/.test(number) || !/^[A-Z0-9]+$/.test(bank) || (req.method === 'PUT' && !name)) return res.status(400).json({ success: false, message: 'Nhập đúng STK, ngân hàng và tên riêng' });
+    const recipient = { accountNumber: number, bankCode: bank, customerName: name, accountName: name };
+    const response = await fetch(BASE + '/' + encodeURIComponent(account._folder) + '/recipients/' + bank + '_' + number + '.json', {
+      method: req.method, headers: { 'Content-Type': 'application/json' }, body: req.method === 'PUT' ? JSON.stringify(recipient) : undefined
+    });
+    if (!response.ok) throw new Error('Không lưu được danh bạ');
+    return res.status(200).json({ success: true });
+  } catch { return res.status(503).json({ success: false, message: 'Không xử lý được danh bạ. Vui lòng thử lại.' }); }
+}

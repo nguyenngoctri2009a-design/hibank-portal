@@ -1,4 +1,4 @@
-import { logApiHit } from '../_log.js';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap } from '../../lib/session.js';
 /**
  * MB Bank Transactions API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -7,95 +7,7 @@ import { logApiHit } from '../_log.js';
  */
 
 const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
-const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 
-const IGNORED_ROOT_KEYS = new Set(['mbbank', 'api_logs', 'recipients', 'transactions', 'logs', 'config']);
-
-async function getLiveAccountsMap() {
-  const map = {};
-  let active = '';
-  try {
-    const [rootRes, mbRes] = await Promise.all([
-      fetch(`${FIREBASE_BASE}/.json?ts=${Date.now()}`, { cache: 'no-store' }),
-      fetch(`${FIREBASE_URL}.json?ts=${Date.now()}`, { cache: 'no-store' })
-    ]);
-    const rootData = rootRes.ok ? (await rootRes.json()) || {} : {};
-    const mbData = mbRes.ok ? (await mbRes.json()) || {} : {};
-
-    // 1. Quét các mục tài khoản độc lập tại gốc Firebase (VD: /83860106209)
-    for (const [k, v] of Object.entries(rootData)) {
-      if (!IGNORED_ROOT_KEYS.has(k) && v && typeof v === 'object' && !Array.isArray(v)) {
-        const hasIdent = Boolean(v.TK || v.username || v.STK || v.accountNumber || v.stk);
-        const hasAuth = Boolean(v.MK || v.password || v.pass);
-        const hasBalance = typeof v.balance === 'number' || typeof v.TIEN === 'number' || v.balance !== undefined || v.TIEN !== undefined;
-        if (hasIdent && (hasAuth || hasBalance)) {
-          map[k] = { ...v, _folder: k };
-        }
-      }
-    }
-
-    if (mbData.active_account) {
-      active = String(mbData.active_account).trim();
-    }
-  } catch (e) {}
-
-  return { accountsMap: map, activeAccount: active };
-}
-
-function resolveAccount(accountsMap, query, activeAccount) {
-  if (query) {
-    const q = String(query).trim();
-    const qLower = q.toLowerCase();
-    const qClean = q.replace(/\D/g, '');
-
-    // 1. Khớp chính xác key mục (Folder name, ví dụ: '83860106209')
-    if (accountsMap[q]) return accountsMap[q];
-
-    // 2. Khớp case-insensitive folder
-    for (const [key, acc] of Object.entries(accountsMap)) {
-      if (key.toLowerCase() === qLower) return acc;
-    }
-
-    // 3. Khớp tên tài khoản đăng nhập (TK / username)
-    for (const acc of Object.values(accountsMap)) {
-      const u = String(acc.TK || acc.username || '').toLowerCase();
-      if (u === qLower) return acc;
-    }
-
-    // 4. Khớp số tài khoản (STK / accountNumber)
-    for (const acc of Object.values(accountsMap)) {
-      const stk = String(acc.STK || acc.accountNumber || acc.stk || '').toLowerCase();
-      if (stk === qLower) return acc;
-      if (qClean && stk.replace(/\D/g, '') === qClean) return acc;
-    }
-
-    // 5. Khớp số điện thoại (SĐT / phone)
-    for (const acc of Object.values(accountsMap)) {
-      const p = String(acc.phone || acc.sdt || '').replace(/\D/g, '');
-      if (qClean && p === qClean) return acc;
-    }
-
-    if (activeAccount && accountsMap[activeAccount]) {
-      return accountsMap[activeAccount];
-    }
-    const keys = Object.keys(accountsMap);
-    if (keys.length > 0) {
-      return accountsMap[keys[0]];
-    }
-
-    return null;
-  }
-
-  // NẾU KHÔNG TRUYỀN TÀI KHOẢN: LẤY TÀI KHOẢN ĐANG ACTIVE TRÊN FIREBASE
-  if (activeAccount && accountsMap[activeAccount]) {
-    return accountsMap[activeAccount];
-  }
-  const keys = Object.keys(accountsMap);
-  if (keys.length > 0) {
-    return accountsMap[keys[0]];
-  }
-  return null;
-}
 
 async function getStoredTransactions(acc, folder) {
   const accNum = acc.STK || acc.accountNumber || acc.stk || folder;
@@ -219,7 +131,6 @@ async function getStoredTransactions(acc, folder) {
 }
 
 export default async function handler(req, res) {
-  logApiHit('transactions.js', req);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -239,33 +150,12 @@ export default async function handler(req, res) {
 
   const requested = requestedRaw ? String(requestedRaw).trim() : null;
 
-  // Lấy dữ liệu 100% từ Firebase
-  const { accountsMap, activeAccount } = await getLiveAccountsMap();
-  let acc = resolveAccount(accountsMap, requested, activeAccount);
-
-  // Fallback an toàn: nếu token hoặc header chứa tài khoản cũ đã xóa, tự động lấy tài khoản đang active trên Firebase
-  if (!acc && activeAccount && accountsMap[activeAccount]) {
-    acc = accountsMap[activeAccount];
-  }
-  if (!acc && Object.keys(accountsMap).length > 0) {
-    acc = Object.values(accountsMap)[0];
-  }
-
-  // Nếu không có bất kỳ tài khoản nào trên Firebase: báo lỗi rõ ràng
-  if (!acc) {
-    return res.status(200).json({
-      success: false,
-      code: 404,
-      status: 'error',
-      message: 'Hệ thống chưa có tài khoản nào được tạo trên Firebase',
-      accountNumber: requested || '',
-      account_number: requested || '',
-      balance: 0,
-      transactions: [],
-      data: [],
-      total: 0
-    });
-  }
+  let acc;
+  try {
+    const { accountsMap } = await getLiveAccountsMap();
+    acc = await authenticatedAccount(req, accountsMap, requested, '');
+  } catch { return res.status(503).json({ success: false, message: 'Không kiểm tra được phiên' }); }
+  if (!acc) return res.status(401).json({ success: false, message: 'Phiên đăng nhập không đúng tài khoản', transactions: [] });
 
   const folder = acc._folder || acc.TK || acc.username;
   const accNum = acc.STK || acc.accountNumber || acc.stk || folder;

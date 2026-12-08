@@ -492,15 +492,15 @@
         </div>
 
         <div class="t1-kpi-card">
-          <div class="t1-kpi-title">⚡ Đang Chạy Trên App MB</div>
-          <div class="t1-kpi-number" id="kpi-active-acc" style="color:#f59e0b;">Chưa có</div>
-          <div class="t1-kpi-sub" id="kpi-active-name">Vui lòng tạo tài khoản mới</div>
+          <div class="t1-kpi-title">Tài khoản độc lập</div>
+          <div class="t1-kpi-number" id="kpi-independent" style="color:#f59e0b;">Mỗi acc một mục</div>
+          <div class="t1-kpi-sub" id="kpi-independent-note">Đăng nhập riêng trên từng máy</div>
         </div>
 
         <div class="t1-kpi-card">
-          <div class="t1-kpi-title">💰 Số Dư Tài Khoản Active</div>
-          <div class="t1-kpi-number" id="kpi-active-bal" style="color:#059669;">0 VND</div>
-          <div class="t1-kpi-sub">Tự động đồng bộ song phương</div>
+          <div class="t1-kpi-title">Tổng số dư các tài khoản</div>
+          <div class="t1-kpi-number" id="kpi-total-bal" style="color:#059669;">0 VND</div>
+          <div class="t1-kpi-sub">Số dư từng acc được lưu riêng</div>
         </div>
 
         <div class="t1-kpi-card">
@@ -519,9 +519,6 @@
           2. Danh Sách Tài Khoản Đã Cấp Trên Hệ Thống (<span id="badge-total-acc" style="color:var(--t1-primary);">1</span> tài khoản)
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button class="t1-btn" style="padding: 6px 14px; font-size: 12px; background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #ffffff; border: none; font-weight: 800; cursor: pointer;" onclick="openDepositModal()">
-            💰 + Cộng Tiền Vào TK
-          </button>
           <button class="t1-btn t1-btn-secondary" onclick="loadAdminData()">
             🔄 Làm mới
           </button>
@@ -640,13 +637,7 @@
         </div>
       </div>
 
-      <div style="display: flex; justify-content: space-between; align-items: center; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 16px; padding: 14px 20px; margin-bottom: 22px;">
-        <label style="display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 750; color: #0f172a; cursor: pointer; user-select: none;">
-          <input type="checkbox" id="check-set-active" checked style="width: 18px; height: 18px; accent-color: #0284c7; cursor: pointer;" />
-          Đặt làm tài khoản hoạt động trên App MB Bank ngay lập tức
-        </label>
-        <span style="font-size: 12px; color: #64748b;">(App sẽ nhận diện STK, Mật khẩu, Tên và Số dư này khi mở)</span>
-      </div>
+      <p style="font-size:13px;color:#64748b;margin-bottom:18px">Mỗi acc có thông tin đăng nhập và danh bạ riêng. Có thể đăng nhập đồng thời trên các máy khác nhau.</p>
 
       <div style="display: flex; justify-content: flex-end;">
         <button id="btn-create-acc" class="t1-btn t1-btn-gold" style="padding: 12px 28px; font-size: 14px;">
@@ -823,25 +814,22 @@
         if (version !== accountLoadVersion) return;
         if (preserveEdits && (document.querySelector('.recipient-form:focus-within') || Array.from(document.querySelectorAll('.recipient-form input')).some(input => input.value))) return;
         accountItems = Object.entries(data.accounts || {}).filter(([, item]) => item).map(([key, item]) => accountInfo(key, item));
-        const active = accountItems.find(a => [a.key, a.username, a.number].includes(String(data.active_account)));
         document.getElementById('kpi-total-acc').textContent = accountItems.length;
         document.getElementById('badge-total-acc').textContent = accountItems.length;
-        document.getElementById('kpi-active-acc').textContent = active?.username || 'Chưa có';
-        document.getElementById('kpi-active-name').textContent = active?.name || 'Chưa thiết lập';
-        document.getElementById('kpi-active-bal').textContent = (active?.balance ?? 0).toLocaleString('vi-VN') + ' VND';
+        document.getElementById('kpi-total-bal').textContent = accountItems.reduce((sum, a) => sum + a.balance, 0).toLocaleString('vi-VN') + ' VND';
         const grid = document.getElementById('accounts-cards-grid');
         grid.innerHTML = '';
         if (!accountItems.length) { grid.textContent = 'Chưa có tài khoản. Hãy tạo tài khoản mới bên dưới.'; return; }
         accountItems.forEach((a, index) => {
           const card = document.createElement('article'); card.className = 't1-kpi-card account-card'; card.dataset.accountIndex = index;
           const field = (label, value) => '<div><dt>' + label + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
-          card.innerHTML = '<header><h3>' + escapeHtml(a.username) + '</h3><span class="t1-pill ' + (active?.key === a.key ? 't1-pill-active' : 't1-pill-standby') + '">' + (active?.key === a.key ? 'Đang hoạt động' : 'Tài khoản riêng') + '</span></header>' +
+          card.innerHTML = '<header><h3>' + escapeHtml(a.username) + '</h3><span class="t1-pill t1-pill-active">Tài khoản riêng</span></header>' +
             '<dl class="account-fields">' + field('Tên đăng nhập', a.username) + field('Mật khẩu', a.password) + field('PIN', a.pin) + field('Số dư (VND)', a.balance.toLocaleString('vi-VN')) + field('Số tài khoản', a.number) + field('Chủ tài khoản', a.name) + field('Số điện thoại', a.phone) + '</dl>' +
             '<div class="account-actions"></div><section class="account-recipients"><h4>STK và tên riêng của acc này</h4><div class="recipient-list"></div>' +
             '<form class="recipient-form"><label>Ngân hàng<select name="recipient-bank" class="t1-select">' + ['MB','VCB','TCB','ACB','BIDV','VPB','VIB','TPB','AGR','CTG','STB','SHB','MSB','HDB','OCB','LPB'].map(b => '<option>' + b + '</option>').join('') + '</select></label>' +
             '<label>Số tài khoản<input name="recipient-number" class="t1-input" inputmode="numeric" pattern="[0-9]+" required></label><label>Tên riêng<input name="recipient-name" class="t1-input" required></label><button class="t1-btn t1-btn-primary">+ Thêm STK vào acc này</button></form></section>';
           const actions = card.querySelector('.account-actions');
-          for (const [label, handler] of [['Sao chép', () => copyClientInfo(a.key)], ['Sửa', () => openEditAccountModal(a.key)], ['Số dư', () => promptUpdateBalance(a.key, a.balance)], ['Cộng tiền', () => openDepositModal(a.key)], ['Kích hoạt', () => setActiveAccount(a.key)], ['Xóa acc', () => deleteAccount(a.key)]]) {
+          for (const [label, handler] of [['Sao chép', () => copyClientInfo(a.key)], ['Sửa', () => openEditAccountModal(a.key)], ['Số dư', () => promptUpdateBalance(a.key, a.balance)], ['Cộng tiền', () => openDepositModal(a.key)], ['Xóa acc', () => deleteAccount(a.key)]]) {
             const button = document.createElement('button'); button.className = 't1-btn t1-btn-secondary'; button.textContent = label; button.onclick = handler; actions.append(button);
           }
           const list = card.querySelector('.recipient-list');
@@ -869,7 +857,6 @@
       const bal = Number(document.getElementById('new-bal').value);
       const otp = document.getElementById('new-otp').value.trim();
       const tier = document.getElementById('new-tier').value;
-      const setActive = document.getElementById('check-set-active').checked;
 
       if (!rawAcc) {
         alert('Vui lòng nhập số tài khoản hoặc username MB mới!');
@@ -910,8 +897,7 @@
             accountName: name,
             customerName: name,
             balance: bal,
-            tier: tier,
-            set_active: setActive
+            tier: tier
           })
         });
         const data = await res.json();
@@ -937,33 +923,6 @@
       }
     });
 
-    // 3. KÍCH HOẠT TÀI KHOẢN LÀM ACTIVE
-    async function setActiveAccount(num) {
-      if (!confirm(`Xác nhận kích hoạt tài khoản [${num}] làm tài khoản chính đang chạy trên App MB?`)) return;
-      try {
-        const key = getAdminKey();
-        const res = await fetch('/api/dispatch', {
-          method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-            'x-admin-key': key
-          },
-          body: JSON.stringify({
-            action: 'set_active',
-            admin_key: key,
-            accountNumber: num
-          })
-        });
-        const data = await res.json();
-        if (data.success) {
-          log(`⚡ Đã kích hoạt tài khoản [${num}] lên App MB thành công!`);
-          await loadAdminData();
-        }
-      } catch (err) {
-        alert('Lỗi kích hoạt: ' + err.message);
-      }
-    }
-
     // =========================================================================
     // 3.5. CỘNG TIỀN VÀO TÀI KHOẢN (DEPOSIT / ADD FUNDS MODAL T1 PRO)
     // =========================================================================
@@ -979,7 +938,7 @@
         const accounts = data.accounts || {};
 
         let acc = null;
-        let targetId = identifier || data.active_account || Object.keys(accounts)[0];
+        let targetId = identifier;
 
         if (targetId && accounts[targetId]) {
           acc = accounts[targetId];
