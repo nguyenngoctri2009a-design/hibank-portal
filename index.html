@@ -588,8 +588,8 @@
   <script>
     const logBox = document.getElementById('pipeline-log');
 
-    function log(msg) {
-      if (!logBox) return;
+    function log(msg, token = currentSession?.token) {
+      if (!logBox || !isCurrentSession(token)) return;
       const time = new Date().toLocaleTimeString();
       logBox.textContent = `[${time}] ${msg}\n` + logBox.textContent;
     }
@@ -599,6 +599,14 @@
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function authHeaders() { return { Authorization: 'Bearer ' + (currentSession?.token || ''), 'Content-Type': 'application/json' }; }
     function sessionFolder() { return currentSession?._folder || currentSession?.username || currentSession?.TK || ''; }
+    function isCurrentSession(token) { return Boolean(token) && token === currentSession?.token; }
+    function resetMemberState() {
+      currentSession = null;
+      lastBalance = null;
+      if (logBox) logBox.textContent = '';
+      document.getElementById('recipients-tbody').innerHTML = '';
+      document.getElementById('test-result-display').textContent = '';
+    }
 
     // =========================================================================
     // 1. QUẢN LÝ ĐĂNG NHẬP THÀNH VIÊN
@@ -606,7 +614,7 @@
     function checkSession() {
       // Old localStorage profiles were not authenticated sessions. Never restore them.
       localStorage.removeItem('mb_member_session');
-      currentSession = null;
+      resetMemberState();
       showLoginView();
     }
 
@@ -624,9 +632,7 @@
 
     function memberLogout() {
       localStorage.removeItem('mb_member_session');
-      currentSession = null;
-      lastBalance = null;
-      document.getElementById('recipients-tbody').innerHTML = '';
+      resetMemberState();
       showLoginView();
     }
 
@@ -638,7 +644,7 @@
       const errBox = document.getElementById('login-error');
       const btn = document.getElementById('btn-login-submit');
 
-      currentSession = null;
+      resetMemberState();
       localStorage.removeItem('mb_member_session');
       document.getElementById('portal-view').style.display = 'none';
       errBox.style.display = 'none';
@@ -677,18 +683,20 @@
     // 2. TẢI THÔNG TIN TÀI KHOẢN CÁ NHÂN
     // =========================================================================
     async function loadUserAccount(silent = false) {
+      const logSession = currentSession?.token;
+      if (!isCurrentSession(logSession)) return;
       if (!currentSession) return;
       const uName = sessionFolder();
       const accNum = currentSession.accountNumber || currentSession.stk || currentSession.STK || uName;
 
       try {
         const response = await fetch('/api/app/user-bank-account', { headers: authHeaders(), cache: 'no-store' });
-        if (response.status === 401) { if (uName === sessionFolder()) memberLogout(); return; }
+        if (response.status === 401) { if (isCurrentSession(logSession)) memberLogout(); return; }
         if (!response.ok) throw new Error('Không tải được tài khoản');
         const payload = await response.json();
         if (!payload.success || !payload.account) throw new Error(payload.message || 'Không tải được tài khoản');
         const accData = payload.account;
-        if (uName !== sessionFolder()) return;
+        if (!isCurrentSession(logSession)) return;
 
         // NẾU TÀI KHOẢN ĐÃ BỊ XÓA TRÊN FIREBASE: ĐĂNG XUẤT NGAY LẬP TỨC!
         if (!accData || (!accData.accountNumber && !accData.stk && !accData.STK && !accData.username && !accData.TK)) {
@@ -703,7 +711,7 @@
         const phone = accData.phone || accData.sdt || currentSession.phone || num;
         const otp = accData.otp || accData.OTP || currentSession.otp || '111111';
 
-        if (uName !== sessionFolder()) return;
+        if (!isCurrentSession(logSession)) return;
         currentSession = { ...currentSession, ...accData };
         // Cập nhật giao diện
         document.getElementById('user-greeting-name').textContent = name;
@@ -717,15 +725,16 @@
         document.getElementById('stat-tier').textContent = tier;
 
         if (lastBalance !== null && lastBalance !== bal) {
-          log(`⚡ Phát hiện giao dịch từ App MB! Số dư vừa cập nhật: ${lastBalance.toLocaleString('vi-VN')} đ ➔ ${Number(bal).toLocaleString('vi-VN')} đ`);
+          log(`⚡ Phát hiện giao dịch từ App MB! Số dư vừa cập nhật: ${lastBalance.toLocaleString('vi-VN')} đ ➔ ${Number(bal).toLocaleString('vi-VN')} đ`, logSession);
         }
         lastBalance = bal;
 
         if (!silent) {
-          log(`Đã đồng bộ tài khoản: [${num}] ${name} | Số dư khả dụng: ${Number(bal).toLocaleString('vi-VN')} VND`);
+          log(`Đã đồng bộ tài khoản: [${num}] ${name} | Số dư khả dụng: ${Number(bal).toLocaleString('vi-VN')} VND`, logSession);
         }
       } catch (err) {
-        if (!silent) log(`Lỗi tải dữ liệu tài khoản: ${err.message}`);
+        if (!isCurrentSession(logSession)) return;
+        if (!silent) log(`Lỗi tải dữ liệu tài khoản: ${err.message}`, logSession);
       }
     }
 
@@ -733,6 +742,8 @@
     // 3. QUẢN LÝ DANH BẠ NGƯỜI THỤ HƯỞNG (ĐÚNG 1 NÚT BẤM)
     // =========================================================================
     async function loadRecipientsList() {
+      const logSession = currentSession?.token;
+      if (!isCurrentSession(logSession)) return;
       const tbody = document.getElementById('recipients-tbody');
       if (!tbody) return;
       try {
@@ -741,7 +752,7 @@
         const userRecRes = await fetch('/api/app/recipients', { headers: authHeaders(), cache: 'no-store' });
         if (!userRecRes.ok) throw new Error('Không tải được danh bạ riêng');
         const allRecs = (await userRecRes.json()).recipients || {};
-        if (uName !== sessionFolder()) return;
+        if (!isCurrentSession(logSession)) return;
 
         const entries = Object.entries(allRecs);
         if (entries.length === 0) {
@@ -792,6 +803,7 @@
           </tr>
         `;
       } catch (err) {
+        if (!isCurrentSession(logSession)) return;
         tbody.innerHTML = `
           <tr>
             <td colspan="5" style="text-align: center; color: #dc2626; padding: 24px;">
@@ -803,6 +815,8 @@
     }
 
     async function saveRecipient() {
+      const logSession = currentSession?.token;
+      if (!isCurrentSession(logSession)) return;
       const bank = document.getElementById('rec-bank').value;
       const acc = document.getElementById('rec-acc').value.trim();
       const name = document.getElementById('rec-name').value.trim().toUpperCase();
@@ -836,15 +850,17 @@
         const response = await fetch('/api/app/recipients', {
           method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload)
         });
+        if (!isCurrentSession(logSession)) return;
         if (!response.ok) throw new Error('Không lưu được STK cho acc này');
 
-        log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`);
+        log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`, logSession);
         alert(`Đã lưu STK riêng cho acc ${uName}:\n${bank} · ${cleanAcc} · ${name}`);
         document.getElementById('rec-acc').value = '';
         document.getElementById('rec-name').value = '';
         await loadRecipientsList();
       } catch (err) {
-        log(`❌ Lỗi lưu Firebase: ${err.message}`);
+        if (!isCurrentSession(logSession)) return;
+        log(`❌ Lỗi lưu Firebase: ${err.message}`, logSession);
         alert('Lỗi: ' + err.message);
       } finally {
         btn.disabled = false;
@@ -853,6 +869,8 @@
     }
 
     async function deleteRecipient(acc, bank) {
+      const logSession = currentSession?.token;
+      if (!isCurrentSession(logSession)) return;
       if (!confirm(`Xác nhận xóa tài khoản [${bank}] ${acc} khỏi danh bạ thụ hưởng trên Firebase?`)) return;
       try {
         const cleanAcc = acc.replace(/\D/g, '');
@@ -861,15 +879,19 @@
         const response = await fetch('/api/app/recipients', {
           method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ accountNumber: cleanAcc, bankCode: bank })
         });
+        if (!isCurrentSession(logSession)) return;
         if (!response.ok) throw new Error('Không xóa được STK riêng');
-        log(`Đã xóa người nhận [${bank}] ${acc} khỏi Firebase.`);
+        log(`Đã xóa người nhận [${bank}] ${acc} khỏi Firebase.`, logSession);
         await loadRecipientsList();
       } catch (err) {
+        if (!isCurrentSession(logSession)) return;
         alert('Lỗi xóa: ' + err.message);
       }
     }
 
     async function testLookup() {
+      const logSession = currentSession?.token;
+      if (!isCurrentSession(logSession)) return;
       const bank = document.getElementById('rec-bank').value;
       const acc = document.getElementById('rec-acc').value.trim();
       const display = document.getElementById('test-result-display');
@@ -878,14 +900,16 @@
       try {
         const res = await fetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}&owner=${encodeURIComponent(sessionFolder())}`, { headers: authHeaders() });
         const data = await res.json();
+        if (!isCurrentSession(logSession)) return;
         if (data && data.success) {
           display.textContent = `Kết quả danh bạ riêng: ${data.account_name || data.customerName} [${data.bank_name || bank}]`;
-          log(`Tra cứu thử [${bank}] ${acc} ➔ ${data.account_name}`);
+          log(`Tra cứu thử [${bank}] ${acc} ➔ ${data.account_name}`, logSession);
         } else {
           display.textContent = data.message || 'Tài khoản không tồn tại';
-          log(`Tra cứu thử [${bank}] ${acc} ➔ Không tồn tại`);
+          log(`Tra cứu thử [${bank}] ${acc} ➔ Không tồn tại`, logSession);
         }
       } catch (err) {
+        if (!isCurrentSession(logSession)) return;
         display.textContent = 'Lỗi tra cứu: ' + err.message;
       }
     }

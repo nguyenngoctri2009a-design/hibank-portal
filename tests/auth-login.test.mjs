@@ -179,3 +179,40 @@ test('account list requires the admin key', async () => {
   const result = await invoke(apiContext(dispatchSource, defaultDb()), {}, {}, {}, 'GET');
   assert.equal(result.statusCode, 401); assert.equal(result.data.accounts, undefined);
 });
+
+test('logout clears the previous account log and balance comparison', () => {
+  const { context, getElementById } = memberContext();
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' }; lastBalance = 100; log('ALICE ONLY');", context);
+  assert.ok(getElementById('pipeline-log').textContent.includes('ALICE ONLY'));
+  vm.runInContext('memberLogout()', context);
+  assert.equal(getElementById('pipeline-log').textContent, '');
+  assert.equal(vm.runInContext('lastBalance', context), null);
+  vm.runInContext("currentSession = { username: 'bob', token: 'session-b' }; log('BOB ONLY'); log('STALE ALICE', 'session-a');", context);
+  assert.ok(getElementById('pipeline-log').textContent.includes('BOB ONLY'));
+  assert.ok(!getElementById('pipeline-log').textContent.includes('ALICE'));
+});
+test('late profile errors from A cannot appear in B log', async () => {
+  const { context, getElementById } = memberContext();
+  let rejectRequest;
+  context.fetch = () => new Promise((resolve, reject) => { rejectRequest = reject; });
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' };", context);
+  const pending = vm.runInContext('loadUserAccount()', context);
+  vm.runInContext("memberLogout(); currentSession = { username: 'bob', token: 'session-b' }; log('BOB ONLY');", context);
+  rejectRequest(new Error('ALICE REQUEST FAILED'));
+  await pending;
+  assert.ok(getElementById('pipeline-log').textContent.includes('BOB ONLY'));
+  assert.ok(!getElementById('pipeline-log').textContent.includes('ALICE'));
+});
+test('late lookup response from A cannot appear in B log or result', async () => {
+  const { context, getElementById } = memberContext();
+  let finishRequest;
+  context.fetch = () => new Promise(resolve => { finishRequest = resolve; });
+  vm.runInContext("currentSession = { username: 'alice', token: 'session-a' };", context);
+  getElementById('rec-bank').value = 'MB'; getElementById('rec-acc').value = '777';
+  const pending = vm.runInContext('testLookup()', context);
+  vm.runInContext("memberLogout(); currentSession = { username: 'bob', token: 'session-b' }; log('BOB ONLY');", context);
+  finishRequest({ ok: true, json: async () => ({ success: true, account_name: 'ALICE RECIPIENT' }) });
+  await pending;
+  assert.ok(!getElementById('pipeline-log').textContent.includes('ALICE'));
+  assert.equal(getElementById('test-result-display').textContent, '');
+});
