@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { randomBytes, createHash } from 'node:crypto';
 import { findBank } from '../lib/banks.js';
+import { decodeVietQR, crc16 } from '../lib/vietqr.js';
 
 const sourceFor = async file => (await fs.readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^import[^\n]+\n/gm, '').replaceAll('export default ', '').replaceAll('export ', '');
 const loginSource = await sourceFor('api/auth/login.js');
@@ -15,7 +16,7 @@ const account = { TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '1234
 const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
 function apiContext(source, db, options = {}) {
   const calls = [];
-  const context = vm.createContext({ randomBytes, createHash, findBank, console, fetch: async (url, init = {}) => {
+  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
     if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -524,4 +525,83 @@ test('expanded bank catalog saves and resolves recipients without mixing banks',
     const found = await invoke(apiContext(findSource, db), {}, { account_number: '001122', bank_code: alias }, headers, 'GET');
     assert.equal(found.data.account_name, 'NAME ' + expected);
   }
+});
+
+
+const qrDecodeSource = await sourceFor('api/vietQrDecode.js');
+function demoQr(bin, number) {
+  const field = (id, text) => id + String(text.length).padStart(2, '0') + text;
+  const merchant = field('00', 'A000000727') + field('01', field('00', bin) + field('01', number)) + field('02', 'QRIBFTTA');
+  const raw = field('00', '01') + field('38', merchant) + field('53', '704') + field('58', 'VN') + field('59', 'FAKE QR NAME') + '6304';
+  return raw + crc16(raw);
+}
+test('QR resolves only names saved in the authenticated owner web address book', async () => {
+  const db = defaultDb();
+  db.alice.recipients = { MB_00123: { accountNumber: '00123', bankCode: 'MB', customerName: 'ALICE SAVED NAME' } };
+  db.bob.recipients = { MB_00123: { accountNumber: '00123', bankCode: 'MB', customerName: 'BOB SAVED NAME' } };
+  const a = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const b = await invoke(apiContext(loginSource, db), { username: 'bob', password: 'Bob Pass' });
+  const raw = demoQr('970422', '00123');
+  for (const [token, name] of [[a.data.token, 'ALICE SAVED NAME'], [b.data.token, 'BOB SAVED NAME']]) {
+    const result = await invoke(apiContext(qrDecodeSource, db), { code: raw, token, owner: 'bob' });
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.data.success, true);
+    assert.equal(result.data.data.account_number, '00123');
+    assert.equal(result.data.data.account_name, name);
+    assert.ok(!JSON.stringify(result.data).includes('FAKE QR NAME'));
+  }
+});
+test('QR does not fall back to global contacts, a different bank or deleted recipients', async () => {
+  const db = defaultDb();
+  db.mbbank.recipients = { MB_00123: { bankCode: 'MB', accountNumber: '00123', customerName: 'GLOBAL NAME' } };
+  db.bob.recipients = { MB_00123: { bankCode: 'MB', accountNumber: '00123', customerName: 'BOB NAME' } };
+  db.alice.recipients = { BVB_00123: { bankCode: 'BVB', accountNumber: '00123', customerName: 'OTHER BANK' } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const body = { code: demoQr('970422', '00123'), token: login.data.token };
+  const missing = await invoke(apiContext(qrDecodeSource, db), body);
+  assert.equal(missing.data.success, false); assert.equal(missing.data.data, null);
+  assert.ok(!JSON.stringify(missing.data).includes('GLOBAL NAME'));
+  db.alice.recipients.MB_00123 = { bankCode: 'MB', accountNumber: '00123', customerName: 'SAVED FROM WEB' };
+  assert.equal((await invoke(apiContext(qrDecodeSource, db), body)).data.account_name, 'SAVED FROM WEB');
+  delete db.alice.recipients.MB_00123;
+  assert.equal((await invoke(apiContext(qrDecodeSource, db), body)).data.success, false);
+});
+test('QR requires a valid session and rejects malformed data without balance mutations', async () => {
+  const db = defaultDb();
+  const raw = demoQr('970422', '00123');
+  for (const token of ['', 'forged']) assert.equal((await invoke(apiContext(qrDecodeSource, db), { code: raw, token })).statusCode, 401);
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const bad = await invoke(apiContext(qrDecodeSource, db), { code: raw.slice(0, -4) + '0000', token: login.data.token });
+  assert.equal(bad.statusCode, 400);
+  assert.equal(db.alice.balance, 0); assert.equal(db.bob.balance, 500);
+  assert.equal(bad.calls.filter(c => c.method !== 'GET').length, 0);
+});
+
+
+test('QR matches a saved provider alias by BIN and refuses conflicting names', async () => {
+  const db = defaultDb();
+  db.alice.recipients = { VICASSO_00123: { bankCode: 'VICASSO', accountNumber: '00123', customerName: 'SAVED ALIAS' } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const body = { code: demoQr('971022', '00123'), token: login.data.token };
+  const result = await invoke(apiContext(qrDecodeSource, db), body);
+  assert.equal(result.data.success, true); assert.equal(result.data.bank_code, 'VICASSO');
+  const primary = findBank('971022').code;
+  db.alice.recipients[primary + '_00123'] = { bankCode: primary, accountNumber: '00123', customerName: 'CONFLICTING NAME' };
+  assert.equal((await invoke(apiContext(qrDecodeSource, db), body)).data.success, false);
+});
+
+
+test('legacy bank-list POST routes QR payloads to scoped QR lookup, not transfer', async () => {
+  const db = defaultDb();
+  db.alice.recipients = { MB_00123: { bankCode: 'MB', accountNumber: '00123', customerName: 'WEB CONTACT' } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const api = apiContext(qrDecodeSource, db);
+  api.context.qrHandler = api.context.handler;
+  api.context.BANKS = []; api.context.BANK_CATALOG_SOURCE = {};
+  api.context.transferHandler = () => { throw new Error('QR must never be routed to transfer'); };
+  const source = await sourceFor('api/vietqr-bank-all.js');
+  new vm.Script('this.handler = (function () {\n' + source + '\nreturn handler;})()').runInContext(api.context);
+  const response = await invoke(api, { code: demoQr('970422', '00123'), token: login.data.token });
+  assert.equal(response.statusCode, 200); assert.equal(response.data.account_name, 'WEB CONTACT');
+  assert.equal(db.alice.balance, 0);
 });

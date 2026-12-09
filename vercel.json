@@ -110,6 +110,10 @@
     {
       "source": "/api/vietQr",
       "destination": "/api/vietqr-bank-all"
+    },
+    {
+      "source": "/vietQrDecode",
+      "destination": "/api/vietQrDecode"
     }
   ],
   "buildCommand": "pnpm run build",
