@@ -659,3 +659,31 @@ test('late QR name lookup from A cannot overwrite B form',async()=>{
  finish({ok:true,status:200,json:async()=>({success:true,account_name:'A NAME'})});await pending;
  assert.equal(getElementById('rec-name').value,'');assert.equal(getElementById('rec-acc').value,'');
 });
+
+test('save an MB QR alias from web then resolve it only for that owner in app',async()=>{
+ const db=defaultDb();const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ const body={accountNumber:'00123456',bankCode:'MB',customerName:'DEMO HEADER NAME',qrAlias:'VQRDEMOABC001'};
+ const raw=demoQr('970422',body.qrAlias);
+ assert.equal((await invoke(apiContext(qrDecodeSource,db),{code:raw,token:login.data.token})).data.success,false);
+ assert.equal((await invoke(apiContext(recipientsSource,db),body,{},headers,'PUT')).data.success,true);
+ const result=await invoke(apiContext(qrDecodeSource,db),{code:raw,token:login.data.token});
+ assert.equal(result.data.success,true);assert.equal(result.data.account_number,'00123456');assert.equal(result.data.account_name,'DEMO HEADER NAME');
+ const other=await invoke(apiContext(loginSource,db),{username:'bob',password:'Bob Pass'});
+ assert.equal((await invoke(apiContext(qrDecodeSource,db),{code:raw,token:other.data.token})).data.success,false);
+ const conflict=await invoke(apiContext(recipientsSource,db),{...body,accountNumber:'999999'},{},headers,'PUT');assert.equal(conflict.statusCode,409);
+ const edited={...body,customerName:'EDITED NAME'};delete edited.qrAlias;
+ await invoke(apiContext(recipientsSource,db),edited,{},headers,'PUT');assert.equal(db.alice.recipients.MB_00123456.qrAlias,body.qrAlias);
+ await invoke(apiContext(recipientsSource,db),body,{},headers,'DELETE');assert.equal((await invoke(apiContext(qrDecodeSource,db),{code:raw,token:login.data.token})).data.success,false);
+});
+test('non-MB contacts cannot bind an MB QR alias',async()=>{
+ const db=defaultDb();const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});
+ const result=await invoke(apiContext(recipientsSource,db),{accountNumber:'00123456',bankCode:'VCB',customerName:'DEMO',qrAlias:'VQRDEMOABC001'},{},{authorization:'Bearer '+login.data.token},'PUT');assert.equal(result.statusCode,400);
+});
+test('QR import keeps a reviewed MB alias for saving in the same account',async()=>{
+ const {context,getElementById}=memberContext();context.AbortSignal=AbortSignal;
+ context.window.PortalQR={readImage:async()=>({bank:{code:'MB'},accountNumber:'00123456',nameHint:'OCR DEMO',qrAlias:'VQRDEMOABC001'})};
+ context.fetch=async()=>({ok:true,status:200,json:async()=>({success:false})});vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);
+ await vm.runInContext("importRecipientQR({type:'image/png'})",context);
+ assert.equal(getElementById('rec-acc').value,'00123456');assert.equal(vm.runInContext('importedQrAlias.alias',context),'VQRDEMOABC001');
+ vm.runInContext('memberLogout()',context);assert.equal(vm.runInContext('importedQrAlias',context),null);
+});

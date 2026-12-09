@@ -14,6 +14,7 @@ const logBox = document.getElementById('pipeline-log');
     function saveToken(token) { try { sessionStorage.setItem(savedTokenKey, token); } catch { /* Storage disabled: keep the active login in memory. */ } }
     function forgetSavedToken() { try { sessionStorage.removeItem(savedTokenKey); } catch {} }
     let qrImportRequest = 0;
+    let importedQrAlias = null;
     let historyRequest = 0;
     let historyInFlight = null;
     let historySignature = '';
@@ -25,6 +26,7 @@ const logBox = document.getElementById('pipeline-log');
     function resetMemberState() {
       currentSession = null;
       qrImportRequest++;
+      importedQrAlias = null;
       for (const id of ['rec-qr-file','rec-acc','rec-name']) { const el = document.getElementById(id); if (el) { el.value = ''; el.disabled = false; } }
       const qrStatus = document.getElementById('rec-qr-status'); if (qrStatus) qrStatus.textContent = '';
       const bankSelect = document.getElementById('rec-bank'); if (bankSelect) { bankSelect.value = 'MB'; bankSelect.disabled = false; }
@@ -347,6 +349,7 @@ const logBox = document.getElementById('pipeline-log');
       const token = currentSession?.token;
       if (!file || !isCurrentSession(token)) return;
       const request = ++qrImportRequest;
+      importedQrAlias = null;
       const status = document.getElementById('rec-qr-status');
       const fileInput = document.getElementById('rec-qr-file');
       const fields = ['rec-bank','rec-acc','rec-name','btn-save-rec','btn-rec-qr'].map(id=>document.getElementById(id));
@@ -355,11 +358,13 @@ const logBox = document.getElementById('pipeline-log');
       status.textContent='Đang đọc ảnh QR…';
       try {
         if (!window.PortalQR) throw new Error('Chưa tải được bộ đọc QR. Tải lại trang để thử lại.');
-        const decoded = await window.PortalQR.readImage(file);
+        const decoded = await window.PortalQR.readImage(file, message => { if(isCurrentSession(token) && request===qrImportRequest)status.textContent=message; });
         if (!isCurrentSession(token) || request !== qrImportRequest) return;
         document.getElementById('rec-bank').value=decoded.bank.code;
         document.getElementById('rec-acc').value=decoded.accountNumber;
         document.getElementById('rec-name').value=decoded.nameHint || '';
+        if(decoded.qrAlias)importedQrAlias={token,bank:decoded.bank.code,alias:decoded.qrAlias};
+        if(!decoded.accountNumber){status.textContent='Đã nhận diện QR MB. Không đọc chắc chắn được STK trên ảnh; nhập STK và tên phía trên QR rồi bấm Lưu người nhận để liên kết.';return;}
         status.textContent='Đã đọc ngân hàng và STK. Đang đối chiếu danh bạ…';
         let found=false;
         try {
@@ -372,7 +377,7 @@ const logBox = document.getElementById('pipeline-log');
           }
         } catch { /* A QR may contain a name hint even when lookup is unavailable. */ }
         if (!isCurrentSession(token) || request !== qrImportRequest) return;
-        status.textContent=found ? 'Đã điền ngân hàng, STK và tên trong danh bạ của bạn. Kiểm tra rồi bấm Lưu người nhận.' : decoded.nameHint ? 'Đã điền tên ghi trong QR. Hãy kiểm tra tên, ngân hàng và STK rồi bấm Lưu người nhận.' : 'Đã điền ngân hàng và STK. QR không chứa tên; nhập tên người nhận rồi bấm Lưu người nhận.';
+        status.textContent=decoded.qrAlias ? 'Đã đọc QR MB và phần chữ trên ảnh. Kiểm tra STK, tên rồi bấm Lưu người nhận để liên kết mã QR.' : found ? 'Đã điền ngân hàng, STK và tên trong danh bạ của bạn. Kiểm tra rồi bấm Lưu người nhận.' : decoded.nameHint ? 'Đã điền tên ghi trong QR. Hãy kiểm tra tên, ngân hàng và STK rồi bấm Lưu người nhận.' : 'Đã điền ngân hàng và STK. QR không chứa tên; nhập tên người nhận rồi bấm Lưu người nhận.';
         
       } catch(error) {
         if(isCurrentSession(token) && request===qrImportRequest)status.textContent=error.message || 'Không đọc được ảnh QR.';
@@ -407,6 +412,7 @@ const logBox = document.getElementById('pipeline-log');
         updatedAt: new Date().toISOString()
       };
 
+      if(importedQrAlias?.token===logSession && importedQrAlias.bank===bank)payload.qrAlias=importedQrAlias.alias;
       const btn = document.getElementById('btn-save-rec');
       btn.disabled = true;
       btn.textContent = 'Đang lưu…';
@@ -418,7 +424,8 @@ const logBox = document.getElementById('pipeline-log');
           method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload)
         });
         if (!isCurrentSession(logSession)) return;
-        if (!response.ok) throw new Error('Không lưu được STK cho acc này');
+        const saved = await response.json();
+        if (!response.ok || !saved.success) throw new Error(saved.message || 'Không lưu được STK cho acc này');
 
         log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`, logSession);
         alert(`Đã lưu STK riêng cho acc ${uName}:\n${bank} · ${cleanAcc} · ${name}`);

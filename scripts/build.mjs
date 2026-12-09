@@ -1,5 +1,6 @@
+import { createRequire } from 'node:module';
 import { build } from 'esbuild';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile, readdir } from 'node:fs/promises';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -11,6 +12,17 @@ await build({ entryPoints: [path.join(root, 'src/pages.tsx')], bundle: true, pla
 const { MemberPage, AdminPage } = await import(pathToFileURL(path.join(root, '.build/pages.mjs')).href + '?build=' + Date.now());
 const css = await readFile(path.join(root, 'src/portal.css'), 'utf8');
 await build({ entryPoints: [path.join(root, 'src/qr-reader.js')], bundle: true, platform: 'browser', format: 'iife', globalName: 'PortalQR', minify: true, legalComments: 'inline', outfile: path.join(root, 'public/qr-reader.js') });
+const require = createRequire(import.meta.url);
+const ocrRoot = path.resolve(path.dirname(require.resolve('tesseract.js')), '..');
+const ocrRequire = createRequire(require.resolve('tesseract.js'));
+const coreRoot = path.dirname(ocrRequire.resolve('tesseract.js-core/package.json'));
+const langRoot = require('@tesseract.js-data/eng').langPath;
+await mkdir(path.join(root,'public/ocr/core'),{recursive:true});
+await mkdir(path.join(root,'public/ocr/lang'),{recursive:true});
+await copyFile(path.join(ocrRoot,'dist/worker.min.js'),path.join(root,'public/ocr/worker.min.js'));
+for (const file of await readdir(coreRoot)) if(file.startsWith('tesseract-core') && (file.endsWith('.wasm.js')||file.endsWith('.wasm'))) await copyFile(path.join(coreRoot,file),path.join(root,'public/ocr/core',file));
+await copyFile(path.join(langRoot,'eng.traineddata.gz'),path.join(root,'public/ocr/lang/eng.traineddata.gz'));
+await build({entryPoints:[path.join(root,'src/ocr-reader.js')],bundle:true,platform:'browser',format:'esm',minify:true,outfile:path.join(root,'public/ocr/ocr-runtime.js')});
 const ui = await readFile(path.join(root, 'src/ui-runtime.js'), 'utf8');
 for (const [file, component, runtimeFile] of [['index.html', MemberPage, 'member-runtime.js'], ['admin.html', AdminPage, 'admin-runtime.js']]) {
   const runtime = 'const PORTAL_BANKS = ' + JSON.stringify(BANKS).replaceAll('<', '\\u003c') + ';\n' + (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + '\n' + ui;

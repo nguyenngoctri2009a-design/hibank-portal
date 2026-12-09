@@ -18,6 +18,8 @@
   },
   "packageManager": "pnpm@11.25.0",
   "dependencies": {
-    "jsqr": "1.4.0"
+    "@tesseract.js-data/eng": "1.0.0",
+    "jsqr": "1.4.0",
+    "tesseract.js": "6.0.1"
   }
 }

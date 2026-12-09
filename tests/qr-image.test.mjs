@@ -32,3 +32,18 @@ test('file import rejects unsupported formats and oversized images before decodi
  await assert.rejects(readImage({type:'image/svg+xml',size:100}),/PNG/);
  await assert.rejects(readImage({type:'image/png',size:13*1024*1024}),/12 MB/);
 });
+
+import { parseMBHeaderText, mbHeaderCrop } from '../lib/mb-qr-header.js';
+import { crc16 } from '../lib/vietqr.js';
+test('MB alphanumeric target is an explicit alias, never a fabricated STK',()=>{
+ const field=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+ const raw=field('00','01')+field('38',field('00','A000000727')+field('01',field('00','970422')+field('01','VQRDEMOABC001'))+field('02','QRIBFTTA'))+field('53','704')+field('58','VN')+'6304';
+ const payload=raw+crc16(raw);assert.throws(()=>decodeVietQR(payload),/Số tài khoản/);
+ const {data,width}=imageFor(payload);const result=decodePixels(data,width,width);assert.equal(result.bank.code,'MB');assert.equal(result.accountNumber,'');assert.equal(result.qrAlias,'VQRDEMOABC001');
+});
+test('OCR header uses only one confident numeric line and preserves zero',()=>{
+ assert.deepEqual(parseMBHeaderText('DEMO CONTACT\n00123456\n',94),{accountNumber:'00123456',nameHint:'DEMO CONTACT'});
+ assert.equal(parseMBHeaderText('DEMO CONTACT\n00123456',49).accountNumber,'');
+ assert.equal(parseMBHeaderText('DEMO CONTACT\n00123456\n99999999',94).accountNumber,'');
+ const region=mbHeaderCrop({topLeftCorner:{x:136,y:307},bottomLeftCorner:{x:136,y:722},topRightCorner:{x:552,y:307},bottomRightCorner:{x:552,y:722}},635,816);assert.ok(region.x>145);assert.ok(region.y+region.height<245);
+});

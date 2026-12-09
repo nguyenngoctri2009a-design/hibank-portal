@@ -30,7 +30,7 @@ export default async function handler(req, res) {
   if (!owner) return res.status(401).json({ success: false, code: 1, message: 'Vui lòng đăng nhập lại để quét QR', data: null });
   let decoded;
   try {
-    if (raw) decoded = decodeVietQR(raw);
+    if (raw) decoded = decodeVietQR(raw, { allowAccountAlias: true });
     else {
       const bank = findBank(body.bank_code || body.bankCode || nested.bank_code || req.query?.bank_code);
       const accountNumber = String(body.account_number || body.accountNumber || body.stk || nested.account_number || req.query?.account_number || '').trim();
@@ -38,7 +38,8 @@ export default async function handler(req, res) {
       decoded = { bank, accountNumber, amount: 0, description: '' };
     }
   } catch (error) { return res.status(400).json({ success: false, code: 1, message: error.message, data: null }); }
-  const { bank: decodedBank, accountNumber, amount, description } = decoded;
+  const { bank: decodedBank, amount, description, qrAlias } = decoded;
+  let accountNumber = decoded.accountNumber;
   let bank = decodedBank;
   // Never search global contacts or another account's address book. Do not use
   // merchant-name text from the QR as proof of a saved recipient's identity.
@@ -46,13 +47,17 @@ export default async function handler(req, res) {
   const matches = entries.filter(([key, item]) => {
     if (!item || typeof item !== 'object') return false;
     const number = String(item.accountNumber || item.account_number || (key === accountNumber ? key : key.slice(key.indexOf('_') + 1)));
-    return number === accountNumber && findBank(item.bankCode || 'MB')?.bin === bank.bin;
+    return (qrAlias ? item.qrAlias === qrAlias : number === accountNumber) && findBank(item.bankCode || 'MB')?.bin === bank.bin;
   });
   const names = new Set(matches.map(([, item]) => String(item.customerName || item.accountName || '').trim().toUpperCase()).filter(Boolean));
-  if (names.size > 1) return res.status(200).json({ success: false, code: 1, message: 'Danh bạ có nhiều tên cho cùng ngân hàng và số tài khoản, vui lòng kiểm tra lại', data: null });
+  if (names.size > 1 || (qrAlias && new Set(matches.map(([,item])=>String(item.accountNumber || ''))).size > 1)) return res.status(200).json({ success: false, code: 1, message: 'Danh bạ có nhiều tên cho cùng ngân hàng và số tài khoản, vui lòng kiểm tra lại', data: null });
   const recipient = matches[0]?.[1];
   const customerName = String(recipient?.customerName || recipient?.accountName || '').trim().toUpperCase();
-  if (!customerName) return res.status(200).json({ success: false, code: 1, message: 'Chưa lưu người nhận này trong danh bạ của bạn', account_number: accountNumber, bank_code: bank.code, data: null });
+  if (!customerName) return res.status(200).json({ success: false, code: 1, message: qrAlias ? 'QR MB này chưa được liên kết. Thêm ảnh QR vào danh bạ trên web trước.' : 'Chưa lưu người nhận này trong danh bạ của bạn', account_number: accountNumber, bank_code: bank.code, data: null });
+  if (qrAlias) {
+    accountNumber = String(recipient.accountNumber || '');
+    if (!/^\d{1,34}$/.test(accountNumber)) return res.status(200).json({ success:false, code:1, message:'STK liên kết QR không hợp lệ',data:null });
+  }
   bank = findBank(recipient.bankCode || bank.code) || bank;
   const payload = {
     bank_code: bank.code, bankCode: bank.code, bin: bank.bin,
