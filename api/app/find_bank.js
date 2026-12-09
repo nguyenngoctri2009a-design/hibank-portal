@@ -1,3 +1,4 @@
+import { attachLookupDiagnostics } from '../../lib/lookup-diagnostics.js';
 import { findBank } from '../../lib/banks.js';
 import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
 /**
@@ -27,6 +28,7 @@ async function lookupFirebaseRecipient(query, bankCode, owner) {
 }
 
 export default async function handler(req, res) {
+  attachLookupDiagnostics(req, res, 'manual');
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

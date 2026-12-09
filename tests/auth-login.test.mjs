@@ -16,7 +16,7 @@ const account = { TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '1234
 const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
 function apiContext(source, db, options = {}) {
   const calls = [];
-  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, console, fetch: async (url, init = {}) => {
+  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, attachLookupDiagnostics() {}, console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
     if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);

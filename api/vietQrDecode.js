@@ -1,8 +1,10 @@
+import { attachLookupDiagnostics } from '../lib/lookup-diagnostics.js';
 import { authenticatedAccount, loadAccounts, markSimulationResponse, simulationNotice } from '../lib/session.js';
 import { findBank } from '../lib/banks.js';
 import { decodeVietQR } from '../lib/vietqr.js';
 
 export default async function handler(req, res) {
+  attachLookupDiagnostics(req, res, 'qr');
   markSimulationResponse(res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
