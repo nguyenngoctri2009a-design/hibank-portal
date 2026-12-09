@@ -297,13 +297,14 @@ const logBox = document.getElementById('pipeline-log');
           rendered.add(uniqueId);
 
           const bank = item.bankCode || 'MB';
+          const bankLabel = PORTAL_BANKS.find(entry => entry.code === bank)?.shortName || bank;
           const acc = item.accountNumber;
           const name = (item.customerName || item.accountName || 'CHƯA ĐẶT TÊN').toUpperCase();
 
           rows += `
             <tr>
               <td style="font-weight: 750; color: #64748b;">#${index++}</td>
-              <td><span class="t1-pill t1-pill-bank">${bank}</span></td>
+              <td><span class="t1-pill t1-pill-bank">${escapeHtml(bankLabel)}</span></td>
               <td style="font-family: monospace; font-weight: 700; color: #0284c7; font-size: 14px;">${acc}</td>
               <td style="font-weight: 800; color: #0f172a;">${escapeHtml(name)}</td>
               <td style="text-align: center;">

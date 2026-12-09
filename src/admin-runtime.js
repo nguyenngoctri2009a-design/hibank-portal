@@ -165,7 +165,7 @@ function getAdminKey() {
           card.innerHTML = '<summary>' + escapeHtml(a.name || a.username) + '</summary><div class="account-details">' +
             '<dl class="account-fields">' + field('Tên đăng nhập', a.username) + field('Mật khẩu', a.password) + field('PIN', a.pin) + field('Số dư (VND)', a.balance.toLocaleString('vi-VN')) + field('Số tài khoản', a.number) + field('Chủ tài khoản', a.name) + field('Số điện thoại', a.phone) + '</dl>' +
             '<div class="account-actions"></div><section class="account-recipients"><h4>STK và tên riêng của acc này</h4><div class="recipient-list"></div>' +
-            '<form class="recipient-form"><label>Ngân hàng<select name="recipient-bank" class="t1-select">' + ['MB','VCB','TCB','ACB','BIDV','VPB','VIB','TPB','AGR','CTG','STB','SHB','MSB','HDB','OCB','LPB'].map(b => '<option>' + b + '</option>').join('') + '</select></label>' +
+            '<form class="recipient-form"><label>Ngân hàng<select name="recipient-bank" class="t1-select">' + PORTAL_BANKS.map(b => '<option value="' + escapeHtml(b.code) + '">' + escapeHtml(b.shortName + ' — ' + b.name) + '</option>').join('') + '</select></label>' +
             '<label>Số tài khoản<input name="recipient-number" class="t1-input" inputmode="numeric" pattern="[0-9]+" required></label><label>Tên riêng<input name="recipient-name" class="t1-input" required></label><button class="t1-btn t1-btn-primary">+ Thêm STK vào acc này</button></form></section></div>';
           const actions = card.querySelector('.account-actions');
           for (const [label, handler] of [['Sao chép', () => copyClientInfo(a.key)], ['Sửa', () => openEditAccountModal(a.key)], ['Số dư', () => promptUpdateBalance(a.key, a.balance)], ['Cộng tiền', () => openDepositModal(a.key)], ['Xóa acc', () => deleteAccount(a.key)]]) {
@@ -176,7 +176,7 @@ function getAdminKey() {
           if (!recipients.length) list.textContent = 'Chưa thêm STK riêng.';
           for (const r of recipients) {
             const row = document.createElement('div'); row.className = 'recipient-row';
-            const text = document.createElement('span'); text.textContent = [r.bankCode || 'MB', r.accountNumber, r.customerName || r.accountName || ''].join(' · ');
+            const text = document.createElement('span'); text.textContent = [PORTAL_BANKS.find(bank => bank.code === (r.bankCode || 'MB'))?.shortName || r.bankCode || 'MB', r.accountNumber, r.customerName || r.accountName || ''].join(' · ');
             const remove = document.createElement('button'); remove.className = 't1-btn t1-btn-danger'; remove.textContent = 'Xóa'; remove.onclick = () => changeRecipient(index, String(r.accountNumber), r.bankCode || 'MB');
             row.append(text, remove); list.append(row);
           }

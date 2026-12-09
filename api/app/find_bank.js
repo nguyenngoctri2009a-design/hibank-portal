@@ -1,3 +1,4 @@
+import { findBank } from '../../lib/banks.js';
 import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
 /**
  * MB Bank Find Bank & Beneficiary Lookup API
@@ -104,7 +105,8 @@ export default async function handler(req, res) {
   ).trim();
 
   const clean = accNum;
-  const bankCode = String(body.bank_code || body.bankCode || b.bank_code || b.bankCode || req.query?.bank_code || req.query?.bankCode || 'MB').toUpperCase();
+  const rawBank = String(body.bank_code || body.bankCode || b.bank_code || b.bankCode || req.query?.bank_code || req.query?.bankCode || 'MB').trim();
+  const bankCode = findBank(rawBank)?.code || rawBank.toUpperCase();
 
   if (!accNum) {
     return res.status(200).json({
@@ -154,25 +156,7 @@ export default async function handler(req, res) {
     });
   }
 
-  const bankNameMap = {
-    'MB': 'NGAN HANG TMCP QUAN DOI (MB)',
-    'VCB': 'NGAN HANG TMCP NGOAI THUONG VIET NAM (VIETCOMBANK)',
-    'TCB': 'NGAN HANG TMCP KY THUONG VIET NAM (TECHCOMBANK)',
-    'CTG': 'NGAN HANG TMCP CONG THUONG VIET NAM (VIETINBANK)',
-    'BIDV': 'NGAN HANG TMCP DAU TU VA PHAT TRIEN VIET NAM',
-    'VPB': 'NGAN HANG TMCP VIET NAM THINH VUONG (VPBANK)',
-    'ACB': 'NGAN HANG TMCP A CHAU (ACB)',
-    'TPB': 'NGAN HANG TMCP TIEN PHONG (TPBANK)',
-    'STB': 'NGAN HANG TMCP SAIGON THUONG TIN (SACOMBANK)',
-    'VIB': 'NGAN HANG TMCP QUOC TE VIET NAM (VIB)',
-    'SHB': 'NGAN HANG TMCP SAI GON - HA NOI (SHB)',
-    'MSB': 'NGAN HANG TMCP HANG HAI VIET NAM (MSB)',
-    'HDB': 'NGAN HANG TMCP PHAT TRIEN TP.HCM (HDBANK)',
-    'OCB': 'NGAN HANG TMCP PHUONG DONG (OCB)',
-    'LPB': 'NGAN HANG TMCP LOC PHAT VIET NAM (LPBANK)'
-  };
-
-  const fullBankName = bankNameMap[bankCode] || `NGAN HANG ${bankCode}`;
+  const fullBankName = findBank(bankCode)?.name || `NGAN HANG ${bankCode}`;
 
   const payload = {
     account_number: clean,

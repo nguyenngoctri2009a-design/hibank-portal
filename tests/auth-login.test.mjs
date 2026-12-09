@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { randomBytes, createHash } from 'node:crypto';
+import { findBank } from '../lib/banks.js';
 
 const sourceFor = async file => (await fs.readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^import[^\n]+\n/gm, '').replaceAll('export default ', '').replaceAll('export ', '');
 const loginSource = await sourceFor('api/auth/login.js');
@@ -14,7 +15,7 @@ const account = { TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '1234
 const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
 function apiContext(source, db, options = {}) {
   const calls = [];
-  const context = vm.createContext({ randomBytes, createHash, console, fetch: async (url, init = {}) => {
+  const context = vm.createContext({ randomBytes, createHash, findBank, console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
     if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -469,4 +470,58 @@ test('failed commit never returns a confirmed notification payload', async () =>
   const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
   const result = await invoke(apiContext(transferSource, db, { failWrites: true }), { account_number: '0777', amount: 200000000, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
   assert.equal(result.statusCode, 503); assert.equal(result.data.data?.account_info, undefined); assert.equal(db.alice.balance, 500000000);
+});
+
+
+test('empty new-account address book cannot resolve names saved by another owner', async () => {
+  const db = defaultDb();
+  db.alice.recipients = {};
+  db.bob.recipients = {
+    MB_2: { accountNumber: '2', bankCode: 'MB', customerName: 'OLD OWNER NAME' },
+    MB_987654: { accountNumber: '987654', bankCode: 'MB', customerName: 'OTHER SAVED NAME' }
+  };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  for (const number of ['2', '987654']) {
+    const result = await invoke(apiContext(findSource, db), {}, { account_number: number, bank_code: 'MB' }, headers, 'GET');
+    assert.equal(result.data.success, false);
+    assert.equal(result.data.data, null);
+    assert.ok(!JSON.stringify(result.data).includes('OLD OWNER NAME'));
+    assert.ok(!JSON.stringify(result.data).includes('OTHER SAVED NAME'));
+  }
+});
+
+test('deleted recipient stops resolving even when another owner keeps the same number', async () => {
+  const db = defaultDb();
+  db.alice.recipients = { MB_2: { accountNumber: '2', bankCode: 'MB', customerName: 'ALICE RECIPIENT' } };
+  db.bob.recipients = { MB_2: { accountNumber: '2', bankCode: 'MB', customerName: 'BOB RECIPIENT' } };
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  const before = await invoke(apiContext(findSource, db), {}, { account_number: '2', bank_code: 'MB' }, headers, 'GET');
+  assert.equal(before.data.account_name, 'ALICE RECIPIENT');
+  const removed = await invoke(apiContext(recipientsSource, db), { accountNumber: '2', bankCode: 'MB' }, {}, headers, 'DELETE');
+  assert.equal(removed.statusCode, 200);
+  const after = await invoke(apiContext(findSource, db), {}, { account_number: '2', bank_code: 'MB' }, headers, 'GET');
+  assert.equal(after.data.success, false);
+  assert.equal(after.data.data, null);
+  assert.equal(db.bob.recipients.MB_2.customerName, 'BOB RECIPIENT');
+});
+
+
+test('expanded bank catalog saves and resolves recipients without mixing banks', async () => {
+  const db = defaultDb();
+  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
+  const headers = { authorization: 'Bearer ' + login.data.token };
+  for (const code of ['BVB', 'KBHCM', 'BNPHN', 'AGR', 'CTG']) {
+    const saved = await invoke(apiContext(recipientsSource, db), { accountNumber: '001122', bankCode: code, customerName: 'NAME ' + code }, {}, headers, 'PUT');
+    assert.equal(saved.statusCode, 200);
+    const found = await invoke(apiContext(findSource, db), {}, { account_number: '001122', bank_code: code }, headers, 'GET');
+    assert.equal(found.data.success, true);
+    assert.equal(found.data.account_name, 'NAME ' + code);
+    assert.equal(found.data.bank_name, findBank(code).name);
+  }
+  for (const [alias, expected] of [['VBA', 'AGR'], ['ICB', 'CTG']]) {
+    const found = await invoke(apiContext(findSource, db), {}, { account_number: '001122', bank_code: alias }, headers, 'GET');
+    assert.equal(found.data.account_name, 'NAME ' + expected);
+  }
 });
