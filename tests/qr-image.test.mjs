@@ -47,3 +47,9 @@ test('OCR header uses only one confident numeric line and preserves zero',()=>{
  assert.equal(parseMBHeaderText('DEMO CONTACT\n00123456\n99999999',94).accountNumber,'');
  const region=mbHeaderCrop({topLeftCorner:{x:136,y:307},bottomLeftCorner:{x:136,y:722},topRightCorner:{x:552,y:307},bottomRightCorner:{x:552,y:722}},635,816);assert.ok(region.x>145);assert.ok(region.y+region.height<245);
 });
+
+test('MB QR can contain a present but empty transfer-note tag',()=>{
+ const field=(id,v)=>id+String(v.length).padStart(2,'0')+v;
+ const raw=field('00','01')+field('38',field('00','A000000727')+field('01',field('00','970422')+field('01','VQRDEMOABC001'))+field('02','QRIBFTTA'))+field('53','704')+field('58','VN')+field('62',field('01','NPS0000')+'0800')+'6304';
+ const result=decodeVietQR(raw+crc16(raw),{allowAccountAlias:true});assert.equal(result.qrAlias,'VQRDEMOABC001');assert.equal(result.description,'');
+});
