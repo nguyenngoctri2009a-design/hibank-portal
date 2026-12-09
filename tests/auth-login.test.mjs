@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { randomBytes, createHash } from 'node:crypto';
-import { findBank } from '../lib/banks.js';
+import { BANKS, findBank } from '../lib/banks.js';
 import { decodeVietQR, crc16 } from '../lib/vietqr.js';
 
 const sourceFor = async file => (await fs.readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^import[^\n]+\n/gm, '').replaceAll('export default ', '').replaceAll('export ', '');
@@ -686,4 +686,57 @@ test('QR import keeps a reviewed MB alias for saving in the same account',async(
  await vm.runInContext("importRecipientQR({type:'image/png'})",context);
  assert.equal(getElementById('rec-acc').value,'00123456');assert.equal(vm.runInContext('importedQrAlias.alias',context),'VQRDEMOABC001');
  vm.runInContext('memberLogout()',context);assert.equal(vm.runInContext('importedQrAlias',context),null);
+});
+
+test('all catalog banks save and resolve by code, source code, short name and unique BIN',async()=>{
+ const db=defaultDb();const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ for(const bank of BANKS){
+  const saved=await invoke(apiContext(recipientsSource,db),{accountNumber:'0012345678',bankCode:bank.sourceCode,customerName:'NAME '+bank.code},{},headers,'PUT');
+  assert.equal(saved.statusCode,200,bank.code+' save');
+  assert.ok(db.alice.recipients[bank.code+'_0012345678'],bank.code+' canonical key');
+  for(const alias of new Set([bank.code,bank.sourceCode,bank.shortName,...(BANKS.filter(b=>b.bin===bank.bin).length===1?[bank.bin]:[])])){
+   const result=await invoke(apiContext(findSource,db),{bank_code:alias,account_number:'0012345678'},{},headers);
+   assert.equal(result.data.success,true,bank.code+' '+alias);assert.equal(result.data.account_name,'NAME '+bank.code,alias);assert.equal(result.data.account_number,'0012345678');
+  }
+ }
+});
+test('legacy saved bank aliases remain searchable without matching another bank',async()=>{
+ const db=defaultDb();db.alice.recipients={ICB_00777:{accountNumber:'00777',bankCode:'ICB',customerName:'LEGACY CTG'},VBA_00777:{accountNumber:'00777',bankCode:'VBA',customerName:'LEGACY AGR'},MBBANK_00777:{accountNumber:'00777',bankCode:'MBBank',customerName:'LEGACY MB'}};
+ const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ for(const [bank,name] of [['CTG','LEGACY CTG'],['AGR','LEGACY AGR'],['MB','LEGACY MB']]){
+  const r=await invoke(apiContext(findSource,db),{bank_code:bank,account_number:'00777'},{},headers);assert.equal(r.data.account_name,name,bank);
+ }
+ const r=await invoke(apiContext(findSource,db),{bank_code:'VCB',account_number:'00777'},{},headers);assert.equal(r.data.success,false);
+});
+
+test('deleting a legacy bank alias removes that owner bank only',async()=>{
+ const db=defaultDb();db.alice.recipients={ICB_00777:{accountNumber:'00777',bankCode:'ICB',customerName:'OLD CTG'},CTG_00777:{accountNumber:'00777',bankCode:'CTG',customerName:'NEW CTG'},VCB_00777:{accountNumber:'00777',bankCode:'VCB',customerName:'VCB NAME'}};
+ db.bob.recipients={ICB_00777:{accountNumber:'00777',bankCode:'ICB',customerName:'BOB CTG'}};
+ const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ const removed=await invoke(apiContext(recipientsSource,db),{accountNumber:'00777',bankCode:'ICB'},{},headers,'DELETE');assert.equal(removed.data.success,true);
+ assert.equal(db.alice.recipients.ICB_00777,undefined);assert.equal(db.alice.recipients.CTG_00777,undefined);assert.ok(db.alice.recipients.VCB_00777);assert.ok(db.bob.recipients.ICB_00777);
+});
+test('web saved-recipient lookup selects a canonical bank for legacy aliases',async()=>{
+ const {context,getElementById}=memberContext();context.fetch=async()=>({ok:true,status:200,json:async()=>({success:true,account_name:'LEGACY NAME'})});
+ vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);
+ for(const [alias,canonical]of [['ICB','CTG'],['VBA','AGR'],['MBBank','MB'],['BNP HN','BNPHN']]){
+  context.alias=alias;await vm.runInContext("lookupSavedRecipient('00777',alias)",context);assert.equal(getElementById('rec-bank').value,canonical);
+ }
+});
+
+test('app QR resolves the saved bank and name separately for every catalog entry',async()=>{
+ const db=defaultDb();const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ for(const bank of BANKS){
+  db.alice.recipients={};
+  const saved=await invoke(apiContext(recipientsSource,db),{accountNumber:'0012345678',bankCode:bank.sourceCode,customerName:'NAME '+bank.code},{},headers,'PUT');assert.equal(saved.data.success,true,bank.code);
+  const r=await invoke(apiContext(qrDecodeSource,db),{code:demoQr(bank.bin,'0012345678'),token:login.data.token});
+  assert.equal(r.data.success,true,bank.code);assert.equal(r.data.bank_code,bank.code);assert.equal(r.data.account_name,'NAME '+bank.code);assert.equal(r.data.account_number,'0012345678');
+ }
+});
+test('failed lookup never returns an error sentence as a beneficiary name',async()=>{
+ const db=defaultDb();const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});const headers={authorization:'Bearer '+login.data.token};
+ for(const number of ['','00111111']){
+  const r=await invoke(apiContext(findSource,db),{account_number:number,bank_code:'MB'},{},headers);assert.equal(r.data.success,false);assert.ok(r.data.message);
+  for(const key of ['account_name','accountName','customerName','customer_name','beneficiaryName','beneficiary_name','receiverName','receiver_name','fullName','full_name','name'])assert.ok(!r.data[key],key);
+ }
 });

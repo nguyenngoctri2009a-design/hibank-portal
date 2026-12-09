@@ -53,3 +53,7 @@ test('MB QR can contain a present but empty transfer-note tag',()=>{
  const raw=field('00','01')+field('38',field('00','A000000727')+field('01',field('00','970422')+field('01','VQRDEMOABC001'))+field('02','QRIBFTTA'))+field('53','704')+field('58','VN')+field('62',field('01','NPS0000')+'0800')+'6304';
  const result=decodeVietQR(raw+crc16(raw),{allowAccountAlias:true});assert.equal(result.qrAlias,'VQRDEMOABC001');assert.equal(result.description,'');
 });
+
+test('actual QR images decode for every catalog bank',()=>{
+ for(const bank of BANKS){const raw=createVietQR(bank.code,'0012345678','DEMO CONTACT');const {data,width}=imageFor(raw);const result=decodePixels(data,width,width);assert.equal(result.bank.bin,bank.bin,bank.code);assert.equal(result.accountNumber,'0012345678',bank.code);}
+});

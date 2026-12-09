@@ -1,3 +1,4 @@
+import { findBank } from '../lib/banks.js';
 import { randomBytes } from 'node:crypto';
 import { updateBalanceAtomically, markSimulationResponse } from '../lib/session.js';
 async function firebaseFetch(url, options) {
@@ -407,7 +408,7 @@ export default async function handler(req, res) {
       const account = resolveAccount(accountsMap, body.owner, null);
       if (!account) return res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản sở hữu' });
       const number = String(body.recipientNumber || '').trim();
-      const bank = String(body.bankCode || 'MB').trim().toUpperCase();
+      const bank = findBank(body.bankCode || 'MB')?.code || ''; 
       const name = String(body.customerName || '').trim().toUpperCase();
       if (!/^\d+$/.test(number) || !/^[A-Z0-9]+$/.test(bank) || (action === 'save_recipient' && !name)) {
         return res.status(400).json({ success: false, message: 'Nhập đúng STK, ngân hàng và tên riêng' });

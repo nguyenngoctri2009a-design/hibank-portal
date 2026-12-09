@@ -299,12 +299,12 @@ const logBox = document.getElementById('pipeline-log');
         let index = 1;
 
         for (const [key, item] of entries) {
-          if (!item || !/^\d+$/.test(String(item.accountNumber)) || !/^[A-Z0-9]+$/.test(item.bankCode || 'MB')) continue;
-          const uniqueId = `${item.bankCode || 'MB'}_${item.accountNumber}`;
+          const bank = resolvePortalBank(item?.bankCode || 'MB')?.code;
+          if (!item || !/^\d+$/.test(String(item.accountNumber)) || !bank) continue;
+          const uniqueId = `${bank}_${item.accountNumber}`;
           if (rendered.has(uniqueId)) continue;
           rendered.add(uniqueId);
 
-          const bank = item.bankCode || 'MB';
           const bankLabel = PORTAL_BANKS.find(entry => entry.code === bank)?.shortName || bank;
           const acc = item.accountNumber;
           const name = (item.customerName || item.accountName || 'CHƯA ĐẶT TÊN').toUpperCase();
@@ -464,7 +464,7 @@ const logBox = document.getElementById('pipeline-log');
 
     function lookupSavedRecipient(accountNumber, bank) {
       document.getElementById('rec-acc').value = accountNumber;
-      document.getElementById('rec-bank').value = bank;
+      document.getElementById('rec-bank').value = resolvePortalBank(bank)?.code || '';
       return testLookup();
     }
 

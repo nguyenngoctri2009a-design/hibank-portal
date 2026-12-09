@@ -17,11 +17,17 @@ async function lookupFirebaseRecipient(query, bankCode, owner) {
   const folder = String(owner || '').trim();
   const account = root[folder];
   if (!account || typeof account !== 'object') return null;
-  const recipient = account.recipients?.[bankCode + '_' + query];
-  if (recipient && String(recipient.bankCode || 'MB') === bankCode) return String(recipient.customerName || recipient.accountName || '').trim().toUpperCase() || null;
-  const legacy = account.recipients?.[query];
-  if (legacy && String(legacy.bankCode || 'MB') === bankCode) return String(legacy.customerName || legacy.accountName || '').trim().toUpperCase() || null;
-  if (bankCode === String(account.bankCode || 'MB') && String(account.STK || account.accountNumber || account.stk || '') === query) {
+  const entries = Object.entries(account.recipients || {});
+  const matches = entries.filter(([key,item]) => {
+    if (!item || typeof item !== 'object') return false;
+    const number = String(item.accountNumber || item.account_number || (key === query ? key : key.slice(key.indexOf('_') + 1)));
+    return number === query && findBank(item.bankCode || 'MB')?.code === bankCode;
+  });
+  const canonical = matches.find(([key,item])=>key===bankCode+'_'+query && item.bankCode===bankCode);
+  const names = new Set((canonical ? [canonical] : matches).map(([,item])=>String(item.customerName || item.accountName || '').trim().toUpperCase()).filter(Boolean));
+  if (names.size > 1) throw new Error('Danh bạ có nhiều tên cho cùng ngân hàng và STK. Kiểm tra lại người nhận.');
+  if (names.size === 1) return [...names][0];
+  if (bankCode === (findBank(account.bankCode || 'MB')?.code || '') && String(account.STK || account.accountNumber || account.stk || '') === query) {
     return String(account.customerName || account.accountName || '').trim().toUpperCase() || null;
   }
   return null;
@@ -116,9 +122,9 @@ export default async function handler(req, res) {
       code: 1,
       status: 'error',
       message: 'Vui lòng nhập số tài khoản',
-      account_name: 'Tài khoản không tồn tại',
-      accountName: 'Tài khoản không tồn tại',
-      customerName: 'Tài khoản không tồn tại',
+      account_name: '',
+      accountName: '',
+      customerName: '',
       data: null
     });
   }
@@ -141,17 +147,17 @@ export default async function handler(req, res) {
       account_number: accNum,
       accountNumber: accNum,
       stk: accNum,
-      account_name: 'Tài khoản không tồn tại',
-      accountName: 'Tài khoản không tồn tại',
-      customerName: 'Tài khoản không tồn tại',
-      customer_name: 'Tài khoản không tồn tại',
-      beneficiaryName: 'Tài khoản không tồn tại',
-      beneficiary_name: 'Tài khoản không tồn tại',
-      receiverName: 'Tài khoản không tồn tại',
-      receiver_name: 'Tài khoản không tồn tại',
-      fullName: 'Tài khoản không tồn tại',
-      full_name: 'Tài khoản không tồn tại',
-      name: 'Tài khoản không tồn tại',
+      account_name: '',
+      accountName: '',
+      customerName: '',
+      customer_name: '',
+      beneficiaryName: '',
+      beneficiary_name: '',
+      receiverName: '',
+      receiver_name: '',
+      fullName: '',
+      full_name: '',
+      name: '',
       bank_code: bankCode,
       bankCode: bankCode,
       data: null

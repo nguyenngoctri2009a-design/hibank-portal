@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir, copyFile, readdir } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { BANKS } from '../lib/banks.js';
+import { BANKS, findBank } from '../lib/banks.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 await mkdir(path.join(root, '.build'), { recursive: true });
 await mkdir(path.join(root, 'public'), { recursive: true });
@@ -25,7 +25,7 @@ await copyFile(path.join(langRoot,'eng.traineddata.gz'),path.join(root,'public/o
 await build({entryPoints:[path.join(root,'src/ocr-reader.js')],bundle:true,platform:'browser',format:'esm',minify:true,outfile:path.join(root,'public/ocr/ocr-runtime.js')});
 const ui = await readFile(path.join(root, 'src/ui-runtime.js'), 'utf8');
 for (const [file, component, runtimeFile] of [['index.html', MemberPage, 'member-runtime.js'], ['admin.html', AdminPage, 'admin-runtime.js']]) {
-  const runtime = 'const PORTAL_BANKS = ' + JSON.stringify(BANKS).replaceAll('<', '\\u003c') + ';\n' + (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + '\n' + ui;
+  const runtime = 'const PORTAL_BANKS = ' + JSON.stringify(BANKS).replaceAll('<', '\\u003c') + ';\nconst resolvePortalBank = ' + findBank.toString().replaceAll('BANKS', 'PORTAL_BANKS') + ';\n' + (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + '\n' + ui;
   const html = '<!DOCTYPE html>\n' + renderToStaticMarkup(component({ css, runtime })) + '\n';
   await writeFile(path.join(root, file), html);
   await writeFile(path.join(root, 'public', file), html);
