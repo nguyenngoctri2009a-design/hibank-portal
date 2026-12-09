@@ -605,3 +605,18 @@ test('legacy bank-list POST routes QR payloads to scoped QR lookup, not transfer
   assert.equal(response.statusCode, 200); assert.equal(response.data.account_name, 'WEB CONTACT');
   assert.equal(db.alice.balance, 0);
 });
+
+test('iOS MBBank lookup resolves the MB contact saved on web', async () => {
+ const db = defaultDb();
+ db.alice.recipients = { MB_1800123123: { bankCode:'MB', accountNumber:'1800123123', customerName:'WEB NAME' } };
+ const login = await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});
+ const headers = {authorization:'Bearer '+login.data.token};
+ for (const alias of ['MBBank','MB Bank','mbbank','970422']) {
+   const result = await invoke(apiContext(findSource,db),{bank_code:alias,account_number:'1800123123'},{},headers);
+   assert.equal(result.data.success,true,alias);
+   assert.equal(result.data.account_name,'WEB NAME',alias);
+   assert.equal(result.data.bank_code,'MB',alias);
+ }
+ const wrongBank = await invoke(apiContext(findSource,db),{bank_code:'NCB',account_number:'1800123123'},{},headers);
+ assert.equal(wrongBank.data.success,false);
+});

@@ -45,3 +45,11 @@ test('member and admin bank selects contain every catalog option', async () => {
     assert.ok(html.includes('const PORTAL_BANKS = '));
   }
 });
+
+test('iOS MBBank and MB Bank labels share the MB BIN',()=>{
+ for(const alias of ['MBBank','MB Bank','mbbank',' MB Bank ']) {
+  assert.equal(findBank(alias)?.code,'MB');
+  assert.equal(findBank(alias)?.bin,'970422');
+ }
+ assert.equal(findBank('NOT A BANK'),undefined);
+});
