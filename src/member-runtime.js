@@ -13,6 +13,7 @@ const logBox = document.getElementById('pipeline-log');
     function readSavedToken() { try { return sessionStorage.getItem(savedTokenKey); } catch { return null; } }
     function saveToken(token) { try { sessionStorage.setItem(savedTokenKey, token); } catch { /* Storage disabled: keep the active login in memory. */ } }
     function forgetSavedToken() { try { sessionStorage.removeItem(savedTokenKey); } catch {} }
+    let qrImportRequest = 0;
     let historyRequest = 0;
     let historyInFlight = null;
     let historySignature = '';
@@ -23,6 +24,11 @@ const logBox = document.getElementById('pipeline-log');
     function isCurrentSession(token) { return Boolean(token) && token === currentSession?.token; }
     function resetMemberState() {
       currentSession = null;
+      qrImportRequest++;
+      for (const id of ['rec-qr-file','rec-acc','rec-name']) { const el = document.getElementById(id); if (el) { el.value = ''; el.disabled = false; } }
+      const qrStatus = document.getElementById('rec-qr-status'); if (qrStatus) qrStatus.textContent = '';
+      const bankSelect = document.getElementById('rec-bank'); if (bankSelect) { bankSelect.value = 'MB'; bankSelect.disabled = false; }
+      for (const id of ['btn-save-rec','btn-rec-qr']) { const el=document.getElementById(id); if(el)el.disabled=false; }
       profileInFlight = null;
       lastBalance = null;
       if (logBox) logBox.textContent = '';
@@ -336,6 +342,45 @@ const logBox = document.getElementById('pipeline-log');
       }
     }
 
+
+    async function importRecipientQR(file) {
+      const token = currentSession?.token;
+      if (!file || !isCurrentSession(token)) return;
+      const request = ++qrImportRequest;
+      const status = document.getElementById('rec-qr-status');
+      const fileInput = document.getElementById('rec-qr-file');
+      const fields = ['rec-bank','rec-acc','rec-name','btn-save-rec','btn-rec-qr'].map(id=>document.getElementById(id));
+      fields.forEach(el=>{el.disabled=true;}); fileInput.disabled=true;
+      document.getElementById('rec-acc').value=''; document.getElementById('rec-name').value='';
+      status.textContent='Đang đọc ảnh QR…';
+      try {
+        if (!window.PortalQR) throw new Error('Chưa tải được bộ đọc QR. Tải lại trang để thử lại.');
+        const decoded = await window.PortalQR.readImage(file);
+        if (!isCurrentSession(token) || request !== qrImportRequest) return;
+        document.getElementById('rec-bank').value=decoded.bank.code;
+        document.getElementById('rec-acc').value=decoded.accountNumber;
+        document.getElementById('rec-name').value=decoded.nameHint || '';
+        status.textContent='Đã đọc ngân hàng và STK. Đang đối chiếu danh bạ…';
+        let found=false;
+        try {
+          const response=await fetch('/api/app/find_bank?account_number='+encodeURIComponent(decoded.accountNumber)+'&bank_code='+encodeURIComponent(decoded.bank.code), {headers:authHeaders(),cache:'no-store',signal:AbortSignal.timeout(8000)});
+          const data=await response.json();
+          if (!isCurrentSession(token) || request !== qrImportRequest) return;
+          if(response.status===401){memberLogout();return;}
+          if(response.ok && data.success && (data.account_name || data.customerName)) {
+            document.getElementById('rec-name').value=data.account_name || data.customerName; found=true;
+          }
+        } catch { /* A QR may contain a name hint even when lookup is unavailable. */ }
+        if (!isCurrentSession(token) || request !== qrImportRequest) return;
+        status.textContent=found ? 'Đã điền ngân hàng, STK và tên trong danh bạ của bạn. Kiểm tra rồi bấm Lưu người nhận.' : decoded.nameHint ? 'Đã điền tên ghi trong QR. Hãy kiểm tra tên, ngân hàng và STK rồi bấm Lưu người nhận.' : 'Đã điền ngân hàng và STK. QR không chứa tên; nhập tên người nhận rồi bấm Lưu người nhận.';
+        
+      } catch(error) {
+        if(isCurrentSession(token) && request===qrImportRequest)status.textContent=error.message || 'Không đọc được ảnh QR.';
+      } finally {
+        if(request===qrImportRequest) {fields.forEach(el=>{el.disabled=false;});fileInput.disabled=false;fileInput.value='';if(document.getElementById('rec-acc').value && !document.getElementById('rec-name').value)document.getElementById('rec-name').focus?.();}
+      }
+    }
+
     async function saveRecipient() {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
@@ -462,7 +507,8 @@ const logBox = document.getElementById('pipeline-log');
       document.getElementById('qr-acc-name').textContent = name;
 
       // Sinh mã QR nhận tiền chuẩn MB Bank Napas 247
-      const qrData = `00020101021238540010A000000727012400069704220110${num}5204599953037045802VN62180814CHUYEN TIEN MB6304`;
+      if (!window.PortalQR) { alert('Chưa tải được bộ tạo QR. Tải lại trang để thử lại.'); return; }
+      const qrData = window.PortalQR.createVietQR('MB', num, name);
       const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=4&data=${encodeURIComponent(qrData)}`;
 
       const imgEl = document.getElementById('qr-image-display');
@@ -484,6 +530,8 @@ const logBox = document.getElementById('pipeline-log');
       });
     }
 
+    document.getElementById('btn-rec-qr')?.addEventListener('click', () => document.getElementById('rec-qr-file').click());
+    document.getElementById('rec-qr-file')?.addEventListener('change', e => importRecipientQR(e.target.files?.[0]));
     document.getElementById('btn-save-rec')?.addEventListener('click', saveRecipient);
     document.getElementById('btn-refresh-transactions')?.addEventListener('click', loadTransactions);
     document.getElementById('btn-refresh-rec')?.addEventListener('click', loadRecipientsList);

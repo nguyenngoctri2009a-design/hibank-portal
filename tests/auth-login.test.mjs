@@ -620,3 +620,42 @@ test('iOS MBBank lookup resolves the MB contact saved on web', async () => {
  const wrongBank = await invoke(apiContext(findSource,db),{bank_code:'NCB',account_number:'1800123123'},{},headers);
  assert.equal(wrongBank.data.success,false);
 });
+
+test('QR image fills web form, uses saved name first and does not auto-save',async()=>{
+ const {context,getElementById}=memberContext();context.AbortSignal=AbortSignal;
+ context.window.PortalQR={readImage:async()=>({bank:{code:'MB'},accountNumber:'001800123123',nameHint:'QR HINT'})};
+ const requests=[];context.fetch=async(url,init)=>{requests.push({url,init});return {ok:true,status:200,json:async()=>({success:true,account_name:'SAVED NAME'})};};
+ vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);
+ await vm.runInContext("importRecipientQR({type:'image/png'})",context);
+ assert.equal(getElementById('rec-bank').value,'MB');assert.equal(getElementById('rec-acc').value,'001800123123');assert.equal(getElementById('rec-name').value,'SAVED NAME');
+ assert.equal(requests.length,1);assert.ok(requests[0].url.includes('001800123123'));assert.equal(requests[0].init.method,undefined);assert.equal(getElementById('btn-save-rec').disabled,false);
+});
+test('QR without a name clears previous name and asks for a name',async()=>{
+ const {context,getElementById}=memberContext();context.AbortSignal=AbortSignal;
+ context.window.PortalQR={readImage:async()=>({bank:{code:'NCB'},accountNumber:'00777',nameHint:''})};
+ context.fetch=async()=>({ok:true,status:200,json:async()=>({success:false})});
+ vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);getElementById('rec-name').value='OLD NAME';
+ await vm.runInContext("importRecipientQR({type:'image/png'})",context);
+ assert.equal(getElementById('rec-name').value,'');assert.match(getElementById('rec-qr-status').textContent,/nhập tên người nhận/);
+});
+test('late QR image from A cannot fill the form after switching to B',async()=>{
+ const {context,getElementById}=memberContext();let finish;
+ context.window.PortalQR={readImage:()=>new Promise(resolve=>{finish=resolve;})};
+ context.fetch=async()=>{throw Error('No old owner request allowed');};
+ vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);
+ const pending=vm.runInContext("importRecipientQR({type:'image/png'})",context);
+ vm.runInContext("memberLogout();currentSession={token:'session-b',username:'bob'}",context);
+ finish({bank:{code:'MB'},accountNumber:'001800123123',nameHint:'ALICE NAME'});await pending;
+ assert.equal(getElementById('rec-acc').value,'');assert.equal(getElementById('rec-name').value,'');assert.equal(getElementById('rec-qr-status').textContent,'');
+});
+test('late QR name lookup from A cannot overwrite B form',async()=>{
+ const {context,getElementById}=memberContext();context.AbortSignal=AbortSignal;let finish;
+ context.window.PortalQR={readImage:async()=>({bank:{code:'MB'},accountNumber:'001800123123',nameHint:'A HINT'})};
+ context.fetch=()=>new Promise(resolve=>{finish=resolve;});
+ vm.runInContext("currentSession={token:'session-a',username:'alice'}",context);
+ const pending=vm.runInContext("importRecipientQR({type:'image/png'})",context);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(typeof finish,'function');
+ vm.runInContext("memberLogout();currentSession={token:'session-b',username:'bob'}",context);
+ finish({ok:true,status:200,json:async()=>({success:true,account_name:'A NAME'})});await pending;
+ assert.equal(getElementById('rec-name').value,'');assert.equal(getElementById('rec-acc').value,'');
+});
