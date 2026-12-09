@@ -740,3 +740,9 @@ test('failed lookup never returns an error sentence as a beneficiary name',async
   for(const key of ['account_name','accountName','customerName','customer_name','beneficiaryName','beneficiary_name','receiverName','receiver_name','fullName','full_name','name'])assert.ok(!r.data[key],key);
  }
 });
+
+test('admin delete removes legacy aliases of the selected bank without deleting another bank',async()=>{
+ const db=defaultDb();db.alice.recipients={ICB_00777:{accountNumber:'00777',bankCode:'ICB',customerName:'OLD CTG'},VCB_00777:{accountNumber:'00777',bankCode:'VCB',customerName:'KEEP VCB'}};
+ const r=await invoke(apiContext(dispatchSource,db),{action:'delete_recipient',owner:'alice',recipientNumber:'00777',bankCode:'VietinBank'},{},{'x-admin-key':'2009'});
+ assert.equal(r.data.success,true);assert.equal(db.alice.recipients.ICB_00777,undefined);assert.ok(db.alice.recipients.VCB_00777);
+});

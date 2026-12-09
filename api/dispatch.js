@@ -413,6 +413,14 @@ export default async function handler(req, res) {
       if (!/^\d+$/.test(number) || !/^[A-Z0-9]+$/.test(bank) || (action === 'save_recipient' && !name)) {
         return res.status(400).json({ success: false, message: 'Nhập đúng STK, ngân hàng và tên riêng' });
       }
+      if (action === 'delete_recipient') {
+        for (const [key,item] of Object.entries(account.recipients || {})) {
+          const target=String(item?.accountNumber || item?.account_number || (key===number?key:key.slice(key.indexOf('_')+1)));
+          if(target!==number || findBank(item?.bankCode || 'MB')?.code!==bank)continue;
+          await firebaseFetch(FIREBASE_BASE+'/'+encodeURIComponent(account._folder)+'/recipients/'+encodeURIComponent(key)+'.json',{method:'DELETE'});
+        }
+        return res.status(200).json({success:true});
+      }
       const recipient = { accountNumber: number, bankCode: bank, customerName: name, accountName: name };
       await firebaseFetch(FIREBASE_BASE + '/' + encodeURIComponent(account._folder) + '/recipients/' + bank + '_' + number + '.json', {
         method: action === 'delete_recipient' ? 'DELETE' : 'PUT',
