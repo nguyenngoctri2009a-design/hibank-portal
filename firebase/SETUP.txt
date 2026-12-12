@@ -40,3 +40,5 @@ Khách tự đăng ký MB/VCB và đăng nhập web trước kích hoạt. Trong
 khách nhập code tiền do admin tạo. Chỉ sau đó mới đăng nhập được app.
 Key dùng một lần, ràng buộc chế độ và cộng tiền cùng lịch sử trong một cập nhật.
 Nội dung nạp: Nạp tiền bằng mã. Thanh vàng mô phỏng được giữ.
+
+Tùy chọn: ADMIN_KEY_SECONDARY là Secret Production cho khóa quản trị phụ, tối thiểu 4 ký tự. Không đặt giá trị khóa trong mã nguồn. Khóa chính ADMIN_KEY vẫn bắt buộc và tiếp tục hoạt động. Xóa biến khóa phụ để thu hồi quyền. Redeploy sau khi thêm/sửa biến.
