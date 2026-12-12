@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import handler from '../api/vcb.js';
+import handler from '../lib/vcb.js';
 import { createVietQR, decodeVietQR } from '../lib/vietqr.js';
 const base = () => ({ alice: { TK:'alice', MK:'Alice Pass', STK:'0123456', phone:'0901234567', customerName:'ALICE', balance:1000, OTP:'123456', recipients:{ vcb:{ bankCode:'VCB', accountNumber:'1065690104', customerName:'TRI' } } }, bob: { TK:'bob', MK:'Bob Pass', STK:'9999', customerName:'BOB', balance:250, OTP:'654321' } });
 async function withDb(fn) {

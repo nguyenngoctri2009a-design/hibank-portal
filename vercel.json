@@ -25,11 +25,11 @@
   "rewrites": [
     {
       "source": "/vcb",
-      "destination": "/api/vcb?vcbRoute=qr"
+      "destination": "/api/dispatch?vcbRoute=qr"
     },
     {
       "source": "/vcb/:route*",
-      "destination": "/api/vcb?vcbRoute=:route*"
+      "destination": "/api/dispatch?vcbRoute=:route*"
     },
     {
       "source": "/admin",

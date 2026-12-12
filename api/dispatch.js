@@ -1,3 +1,4 @@
+import vcbCompatibility from '../lib/vcb.js';
 import { findBank } from '../lib/banks.js';
 import { randomBytes } from 'node:crypto';
 import { updateBalanceAtomically, markSimulationResponse } from '../lib/session.js';
@@ -56,6 +57,7 @@ function resolveAccount(accountsMap, query) {
 }
 
 export default async function handler(req, res) {
+  if (Object.hasOwn(req.query || {}, 'vcbRoute')) return vcbCompatibility(req, res);
   markSimulationResponse(res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
