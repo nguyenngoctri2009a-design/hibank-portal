@@ -20,7 +20,9 @@ test('MB transfer bill response and API history agree on recipient instead of du
  const logged=await call({username:'owner',password:fields.password},{mbRoute:'api/auth/login'}),auth={authorization:'Bearer '+logged.token};
  const bill=await call({recipient_account_number:'001122',recipient_name:'OTHER PERSON',bank_code:'VCB',amount:100,pin:'123456',note:'Payment description'},{mbRoute:'api/app/transfer'},auth);
  const history=await call({},{mbRoute:'api/app/transactions'},auth,'GET'),out=history.data.find(t=>t.type==='OUT'),incoming=history.data.find(t=>t.type==='IN');
- assert.equal(Object.hasOwn(bill.data,'account_info'),false);
+ assert.deepEqual(bill.data.account_info,bill.data.transaction_info);
+ assert.equal(bill.data.account_info.amount,100);
+ assert.equal(bill.data.account_info.targetAccount,'8386');
  assert.equal(bill.data.transaction_info.id,bill.transaction_id);
  assert.equal(bill.balance,900);assert.equal(bill.data.balance,900);
  assert.equal(bill.data.transaction_info.balance,900);

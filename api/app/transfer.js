@@ -1,4 +1,3 @@
-import { currentMode } from '../../lib/database.js';
 import { passwordRevision } from '../../lib/credentials.js';
 import { randomBytes } from 'node:crypto';
 import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, nativeNotificationTime, markSimulationResponse, simulationNotice } from '../../lib/session.js';
@@ -278,10 +277,9 @@ export default async function handler(req, res) {
     description: desc,
     noi_dung: desc,
     data: {
-      // Legacy MB treats account_info as a second notification event.
-      // Keep the receipt separate; VCB still requires account_info internally.
+      // Required by MB for the post-commit balance update and system notification.
+      account_info: accountInfo,
       transaction_info: accountInfo,
-      ...(currentMode() === 'vcb' ? { account_info: accountInfo } : {}),
       transactionId: txnId,
       transaction_id: txnId,
       amount: amount,
