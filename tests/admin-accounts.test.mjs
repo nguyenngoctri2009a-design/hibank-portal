@@ -52,3 +52,24 @@ test('gift descriptions validate before writing and blank text retains default',
  const result=await admin('account_gift',{id:'alice',amount:100,description:'   ',requestId:'test-blank-gift-note-001'});
  assert.equal(result.statusCode,200);assert.equal(Object.values(db.mb.alice.transactions)[0].description,'Tặng tiền');
 },initial()));
+
+test('a new admin gift follows a debit with fresh profile balance and appears first in API history',()=>withDatabase(async db=>{
+ db.mb.alice.balance=5000517424;
+ const signed=await login();const auth={authorization:'Bearer '+signed.data.token};
+ const sent=await call({amount:200000,recipient_account:'0777',recipient_name:'OTHER PERSON',pin:'123456',description:'chuyen tien'},{mbRoute:'api/app/transfer'},auth);
+ assert.equal(sent.statusCode,200);assert.equal(sent.data.balance,5000317424);
+ const debit=db.mb.alice.transactions[sent.data.transaction_id];
+ const earlier=new Date(Date.now()-60000).toISOString();
+ for(const key of ['createdAt','created_at','transaction_date','transactionDate'])debit[key]=earlier;
+ const gift=await admin('account_gift',{id:'alice',amount:1222222222,description:'HI BANK TANG TIEN',requestId:'test-new-gift-after-debit-001'});
+ assert.equal(gift.statusCode,200);assert.equal(gift.data.account.balance,6222539646);
+ const fresh=await profile(signed.data.token);assert.equal(fresh.data.balance,6222539646);
+ const history=await call({},{mbRoute:'api/app/transactions'},auth,'GET');
+ assert.equal(history.data.balance,6222539646);
+ assert.equal(history.data.data[0].id,gift.data.transactionId);
+ assert.equal(history.data.data[0].description,'HI BANK TANG TIEN');
+ assert.equal(history.data.data[0].balance,6222539646);
+ assert.equal(history.data.data[1].id,sent.data.transaction_id);
+ assert.equal(history.data.data[1].balance,5000317424);
+ assert.equal(db.mb.alice.balance,6222539646);
+},initial()));
