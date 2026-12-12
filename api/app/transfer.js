@@ -1,11 +1,11 @@
-import { authenticatedAccount, loadAccounts as getLiveAccountsMap } from '../../lib/session.js';
+import { passwordRevision } from '../../lib/credentials.js';
+import { randomBytes } from 'node:crypto';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, markSimulationResponse, simulationNotice } from '../../lib/session.js';
 /**
  * MB Bank Transfer API
  * Deducts balance directly from the account folder on Firebase
  * Logs transaction directly to that account's /transactions on Firebase
  */
-
-const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 
 async function resolveRecipient(targetAcc, customName, bankCode, sender) {
@@ -15,6 +15,7 @@ async function resolveRecipient(targetAcc, customName, bankCode, sender) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -26,6 +27,8 @@ export default async function handler(req, res) {
     return res.status(204).end();
   }
 
+  if (req.method !== 'POST') return res.status(405).json({ success: false, message: 'Chỉ hỗ trợ POST' });
+
   let body = req.body;
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch(e) { body = {}; }
@@ -33,10 +36,10 @@ export default async function handler(req, res) {
   body = body || {};
 
   // 1. Tìm tài khoản người gửi trên Firebase
-  const { accountsMap } = await getLiveAccountsMap();
+  let accountsMap;
+  try { ({ accountsMap } = await getLiveAccountsMap()); }
+  catch { return res.status(503).json({ success: false, message: 'Không tải được tài khoản' }); }
   const b = (body && typeof body.data === 'object') ? body.data : body;
-
-  const authHeader = req.headers['authorization'] || '';
 
   const rawSender = String(
     body.sender_account || 
@@ -45,12 +48,6 @@ export default async function handler(req, res) {
     body.sourceAccount || 
     body.from_account || 
     body.fromAccount || 
-    body.account_number || 
-    body.accountNumber ||
-    body.accountNo ||
-    body.account_no ||
-    body.stk ||
-    body.STK ||
     body.fromAccountNo ||
     body.source_account_number ||
     body.sourceAccountNumber ||
@@ -58,10 +55,11 @@ export default async function handler(req, res) {
     b.senderAccount || 
     b.source_account || 
     b.sourceAccount || 
-    b.account_number || 
-    b.accountNumber || 
-    b.stk || 
-    b.STK || 
+    b.from_account ||
+    b.fromAccount ||
+    b.fromAccountNo ||
+    b.source_account_number ||
+    b.sourceAccountNumber ||
     req.headers['x-account-number'] || 
     ''
   ).trim();
@@ -75,7 +73,7 @@ export default async function handler(req, res) {
   const senderBal = typeof senderAcc.balance === 'number' ? senderAcc.balance : (typeof senderAcc.TIEN === 'number' ? senderAcc.TIEN : 0);
   const senderName = String(senderAcc.customerName || senderAcc.accountName || senderAcc.TK || folder).trim().toUpperCase();
   const senderNum = senderAcc.STK || senderAcc.accountNumber || senderAcc.stk || folder;
-  const expectedPin = String(senderAcc.OTP || senderAcc.otp || senderAcc.pin || '000000').trim();
+  const expectedPin = String(senderAcc.pin || senderAcc.OTP || senderAcc.otp || '000000').trim();
 
   // 2. Require the PIN for this authenticated sender.
   const rawInputPin = String(
@@ -157,37 +155,9 @@ export default async function handler(req, res) {
     0
   );
   if (!Number.isSafeInteger(amount) || amount <= 0) return res.status(400).json({ success: false, message: 'Số tiền phải là số nguyên dương' });
-  if (amount > senderBal) {
-    return res.status(400).json({
-      success: false,
-      status: 'error',
-      code: 1,
-      message: 'Số dư khả dụng không đủ để thực hiện giao dịch.',
-      result: {
-        responseCode: '400',
-        message: 'Số dư khả dụng không đủ'
-      }
-    });
-  }
 
   // 3. TRỪ TRỰC TIẾP VÀO SỐ DƯ GỐC CỦA MỤC TÀI KHOẢN TRÊN FIREBASE (KHÔNG TẠO FILE JSON, GỌI API CLOUD FIREBASE)
-  const newBal = Math.max(0, senderBal - amount);
-  const patchData = {
-    balance: newBal,
-    TIEN: newBal,
-    accountBalance: newBal,
-    account_balance: newBal,
-    availableBalance: newBal,
-    available_balance: newBal,
-    currentBalance: newBal,
-    current_balance: newBal,
-    new_balance: newBal,
-    so_tien: newBal,
-    soTien: newBal,
-    sotien: newBal,
-    updatedAt: new Date().toISOString()
-  };
-
+  let newBal = senderBal - amount;
   const targetAcc = String(
     body.recipient_account || 
     body.recipientAccount || 
@@ -209,10 +179,10 @@ export default async function handler(req, res) {
   const bankCode = body.bank_code || body.bankCode || body.bank_code_id || b.bank_code || b.bankCode || 'MB';
   const receiverName = await resolveRecipient(targetAcc, customReceiver, bankCode, senderAcc);
 
-  const txnId = 'TXN-' + Date.now();
-  const desc = body.note || body.description || body.noi_dung || body.remark || b.note || b.description || b.noi_dung || b.remark || `${senderName} chuyen tien cho ${receiverName}`;
+  const txnId = 'TXN-' + Date.now() + '-' + randomBytes(8).toString('hex');
+  let desc = body.note || body.description || body.noi_dung || body.remark || b.note || b.description || b.noi_dung || b.remark || `${senderName} chuyen tien cho ${receiverName}`;
 
-  const txnRecord = {
+  let txnRecord = {
     ownerAccountId: folder,
     ownerAccountNumber: String(senderNum),
     id: txnId,
@@ -240,6 +210,8 @@ export default async function handler(req, res) {
     availableBalance: newBal,
     current_balance: newBal,
     currentBalance: newBal,
+    senderName, sender_name: senderName, senderAccount: String(senderNum), sender_account: String(senderNum),
+    recipientName: receiverName, recipient_name: receiverName, recipientAccount: targetAcc, recipient_account: targetAcc,
     receiverName: receiverName,
     receiver_name: receiverName,
     beneficiaryName: receiverName,
@@ -266,20 +238,35 @@ export default async function handler(req, res) {
     transactionDate: new Date().toISOString()
   };
 
-  // Commit this owner's balance and history in one database update.
+  // Commit against the latest balance, preserving concurrent admin deposits.
   try {
-    const saved = await fetch(FIREBASE_BASE + '/' + encodeURIComponent(folder) + '.json', {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...patchData, ['transactions/' + txnId]: txnRecord })
+    const committed = await updateBalanceAtomically(folder, balance => balance - amount, txnRecord, {
+      credentialVersion: passwordRevision(senderAcc), authVersion: String(senderAcc.authVersion||''), pin: rawInputPin
     });
-    if (!saved.ok) throw new Error('Database write rejected');
-  } catch { return res.status(503).json({ success: false, message: 'Không cập nhật được giao dịch. Vui lòng thử lại.' }); }
+    newBal = committed.balance;
+    txnRecord = committed.transaction;
+    desc = txnRecord.description;
+  } catch (error) {
+    return res.status(error.status || 503).json({ success: false, status: 'error', code: 1, message: error.message, error: error.message, result: { responseCode: String(error.status || 503), message: error.message } });
+  }
+
+  // Built only after the atomic balance/ledger commit succeeded.
+  const accountInfo = {
+    id: txnId, transaction_id: txnId, transactionId: txnId,
+    type: 'OUT', tx_type: 'OUT', transaction_type: 'OUT',
+    is_income: false, isIncome: false,
+    targetAccount: String(senderNum), accountNumber: String(senderNum),
+    amount, balance: newBal, account_balance: newBal, new_balance: newBal,
+    senderName, senderAccount: String(senderNum), recipientName: receiverName, recipientAccount: targetAcc, recipientAcc: targetAcc, sourceAcc: targetAcc,
+    content: desc, description: desc, timestamp: txnRecord.createdAt,
+    simulation: true, notice: simulationNotice
+  };
 
   return res.status(200).json({
     success: true,
     status: 'success',
     code: 0,
-    message: 'Chuyen tien thanh cong',
+    message: simulationNotice,
     transaction_id: txnId,
     transactionId: txnId,
     amount: amount,
@@ -289,6 +276,7 @@ export default async function handler(req, res) {
     description: desc,
     noi_dung: desc,
     data: {
+      account_info: accountInfo,
       transactionId: txnId,
       transaction_id: txnId,
       amount: amount,

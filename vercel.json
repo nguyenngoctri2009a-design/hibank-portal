@@ -24,6 +24,22 @@
   ],
   "rewrites": [
     {
+      "source": "/portal/:bank/:route*",
+      "destination": "/api/dispatch?portalBank=:bank&portalRoute=:route*"
+    },
+    {
+      "source": "/mb/:route*",
+      "destination": "/api/dispatch?mbRoute=:route*"
+    },
+    {
+      "source": "/vcb",
+      "destination": "/api/dispatch?vcbRoute=qr"
+    },
+    {
+      "source": "/vcb/:route*",
+      "destination": "/api/dispatch?vcbRoute=:route*"
+    },
+    {
       "source": "/admin",
       "destination": "/admin.html"
     },
@@ -110,6 +126,10 @@
     {
       "source": "/api/vietQr",
       "destination": "/api/vietqr-bank-all"
+    },
+    {
+      "source": "/vietQrDecode",
+      "destination": "/api/vietQrDecode"
     }
   ],
   "buildCommand": "pnpm run build",

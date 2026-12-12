@@ -1,4 +1,6 @@
+import qrHandler from './vietQrDecode.js';
 import transferHandler from './app/transfer.js';
+import { BANKS, BANK_CATALOG_SOURCE } from '../lib/banks.js';
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -11,22 +13,19 @@ export default async function handler(req, res) {
 
   // Nếu là POST request (giao dịch chuyển tiền từ App MB hoặc VietQR)
   if (req.method === 'POST') {
+    let body = req.body;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+    if (body?.qrCode || body?.qr_code || (typeof body?.code === 'string' && body.code.startsWith('000201'))) return qrHandler(req, res);
     return transferHandler(req, res);
   }
 
-  const banks = [
-    { code: 'MB', shortName: 'MB Bank', name: 'Ngân hàng TMCP Quân Đội', bin: '970422' },
-    { code: 'VCB', shortName: 'Vietcombank', name: 'Ngân hàng TMCP Ngoại Thương VN', bin: '970436' },
-    { code: 'TCB', shortName: 'Techcombank', name: 'Ngân hàng TMCP Kỹ Thương VN', bin: '970407' },
-    { code: 'ACB', shortName: 'ACB', name: 'Ngân hàng TMCP Á Châu', bin: '970416' },
-    { code: 'BIDV', shortName: 'BIDV', name: 'Ngân hàng TMCP Đầu Tư & Phát Triển', bin: '970418' },
-    { code: 'VPB', shortName: 'VPBank', name: 'Ngân hàng TMCP VN Thịnh Vượng', bin: '970432' },
-  ];
+  const banks = BANKS;
 
   return res.status(200).json({
     ok: true,
     success: true,
     code: 0,
+    catalog: BANK_CATALOG_SOURCE,
     banks,
     data: { banks }
   });

@@ -8,6 +8,18 @@ const logBox = document.getElementById('pipeline-log');
 
     let currentSession = null;
     let lastBalance = null;
+    let profileInFlight = null;
+    let portalMode = 'mb';
+    try { portalMode = sessionStorage.getItem('portal_mode_v1') === 'vcb' ? 'vcb' : 'mb'; } catch {}
+    const tokenStorageKey = () => portalMode === 'vcb' ? 'vcb_member_token_v1' : 'mb_member_token_v1';
+    function setPortalMode(mode) { portalMode = mode === 'vcb' ? 'vcb' : 'mb'; try { sessionStorage.setItem('portal_mode_v1',portalMode); } catch {} const field=document.getElementById('login-bank'); if(field)field.value=portalMode; }
+    function portalFetch(url,init) { return fetch(typeof url==='string' && url.startsWith('/api/') ? '/portal/'+portalMode+url : url,init); }
+    setPortalMode(portalMode);
+    function readSavedToken() { try { return sessionStorage.getItem(tokenStorageKey()); } catch { return null; } }
+    function saveToken(token) { try { sessionStorage.setItem(tokenStorageKey(), token); } catch { /* Storage disabled: keep the active login in memory. */ } }
+    function forgetSavedToken() { try { sessionStorage.removeItem(tokenStorageKey()); } catch {} }
+    let qrImportRequest = 0;
+    let importedQrAlias = null;
     let historyRequest = 0;
     let historyInFlight = null;
     let historySignature = '';
@@ -18,8 +30,16 @@ const logBox = document.getElementById('pipeline-log');
     function isCurrentSession(token) { return Boolean(token) && token === currentSession?.token; }
     function resetMemberState() {
       currentSession = null;
+      qrImportRequest++;
+      importedQrAlias = null;
+      for (const id of ['rec-qr-file','rec-acc','rec-name','account-code']) { const el = document.getElementById(id); if (el) { el.value = ''; el.disabled = false; } }
+      const qrStatus = document.getElementById('rec-qr-status'); if (qrStatus) qrStatus.textContent = '';
+      const bankSelect = document.getElementById('rec-bank'); if (bankSelect) { bankSelect.value = 'MB'; bankSelect.disabled = false; }
+      for (const id of ['btn-save-rec','btn-rec-qr']) { const el=document.getElementById(id); if(el)el.disabled=false; }
+      profileInFlight = null;
       lastBalance = null;
       if (logBox) logBox.textContent = '';
+      const codeResult=document.getElementById('account-code-result');if(codeResult)codeResult.textContent='';
       historyRequest++;
       historyInFlight = null;
       historySignature = '';
@@ -34,27 +54,44 @@ const logBox = document.getElementById('pipeline-log');
     // =========================================================================
     // 1. QUẢN LÝ ĐĂNG NHẬP THÀNH VIÊN
     // =========================================================================
-    function checkSession() {
-      // Old localStorage profiles were not authenticated sessions. Never restore them.
+    async function checkSession() {
+      // Discard legacy profile caches; restore only a token validated by the API.
       localStorage.removeItem('mb_member_session');
       resetMemberState();
       showLoginView();
+      const token = readSavedToken();
+      if (!token) return;
+      currentSession = { token };
+      const valid = await loadUserAccount(true);
+      if (!isCurrentSession(token)) return;
+      if (valid) {
+        showPortalView(false);
+      } else {
+        // A network outage must not erase the saved token or show cached balances.
+        resetMemberState();
+        const error = document.getElementById('login-error');
+        error.textContent = 'Chưa kết nối được máy chủ để khôi phục phiên. Tải lại để thử lại.';
+        error.style.display = 'block';
+      }
     }
 
     function showLoginView() {
+      closeMemberAuth(false);
       document.getElementById('login-view').style.display = 'flex';
       document.getElementById('portal-view').style.display = 'none';
     }
 
-    function showPortalView() {
+    function showPortalView(refreshProfile = true) {
+      closeMemberAuth(false);
       document.getElementById('login-view').style.display = 'none';
       document.getElementById('portal-view').style.display = 'flex';
-      loadUserAccount();
-      loadRecipientsList();
-      loadTransactions();
+      if (refreshProfile) loadUserAccount();
+      refreshActivationState();
+      if (currentSession?.activated === true) { loadRecipientsList(); loadTransactions(); }
     }
 
     function memberLogout() {
+      forgetSavedToken();
       localStorage.removeItem('mb_member_session');
       resetMemberState();
       showLoginView();
@@ -63,12 +100,14 @@ const logBox = document.getElementById('pipeline-log');
     // XỬ LÝ SUBMIT FORM ĐĂNG NHẬP
     document.getElementById('member-login-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      setPortalMode(document.getElementById('login-bank').value);
       const user = document.getElementById('login-user').value.trim();
       const pass = document.getElementById('login-pass').value;
       const errBox = document.getElementById('login-error');
       const btn = document.getElementById('btn-login-submit');
 
       resetMemberState();
+      forgetSavedToken();
       localStorage.removeItem('mb_member_session');
       document.getElementById('portal-view').style.display = 'none';
       errBox.style.display = 'none';
@@ -76,7 +115,7 @@ const logBox = document.getElementById('pipeline-log');
       btn.textContent = 'Đang xác thực đăng nhập...';
 
       try {
-        const res = await fetch('/api/auth/login', {
+        const res = await portalFetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -86,9 +125,10 @@ const logBox = document.getElementById('pipeline-log');
         });
         const data = await res.json();
 
-        if (res.ok && data.success === true && data.user) {
-          currentSession = data.user;
-          // Keep this login in memory; reload requires fresh credentials.
+        const token = data.token || data.user?.token;
+        if (res.ok && data.success === true && data.user && typeof token === 'string' && token) {
+          currentSession = { ...data.user, token };
+          saveToken(token);
           showPortalView();
         } else {
           errBox.textContent = data.message || 'Tài khoản hoặc mật khẩu không chính xác';
@@ -106,7 +146,19 @@ const logBox = document.getElementById('pipeline-log');
     // =========================================================================
     // 2. TẢI THÔNG TIN TÀI KHOẢN CÁ NHÂN
     // =========================================================================
-    async function loadUserAccount(silent = false) {
+    function loadUserAccount(silent = false) {
+      const token = currentSession?.token;
+      if (!isCurrentSession(token)) return Promise.resolve(false);
+      if (profileInFlight?.token === token) return profileInFlight.promise;
+      const request = { token, promise: null };
+      request.promise = fetchUserAccount(silent).finally(() => {
+        if (profileInFlight === request) profileInFlight = null;
+      });
+      profileInFlight = request;
+      return request.promise;
+    }
+
+    async function fetchUserAccount(silent = false) {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
       if (!currentSession) return;
@@ -114,7 +166,7 @@ const logBox = document.getElementById('pipeline-log');
       const accNum = currentSession.accountNumber || currentSession.stk || currentSession.STK || uName;
 
       try {
-        const response = await fetch('/api/app/user-bank-account', { headers: authHeaders(), cache: 'no-store' });
+        const response = await portalFetch('/api/app/user-bank-account', { headers: authHeaders(), cache: 'no-store' });
         if (response.status === 401) { if (isCurrentSession(logSession)) memberLogout(); return; }
         if (!response.ok) throw new Error('Không tải được tài khoản');
         const payload = await response.json();
@@ -133,7 +185,7 @@ const logBox = document.getElementById('pipeline-log');
         const bal = typeof accData.balance === 'number' ? accData.balance : (typeof accData.TIEN === 'number' ? accData.TIEN : 0);
         const tier = accData.tier || currentSession.tier || 'Priority Digital';
         const phone = accData.phone || accData.sdt || currentSession.phone || num;
-        const otp = accData.otp || accData.OTP || currentSession.otp || '111111';
+        const otp = accData.pin || accData.otp || accData.OTP || currentSession.pin || '—';
 
         if (!isCurrentSession(logSession)) return;
         currentSession = { ...currentSession, ...accData };
@@ -142,6 +194,7 @@ const logBox = document.getElementById('pipeline-log');
         document.getElementById('user-greeting-acc').textContent = num;
         document.getElementById('user-greeting-phone').textContent = phone;
         document.getElementById('user-greeting-otp').textContent = otp;
+        refreshActivationState();
 
         document.getElementById('stat-name').textContent = name;
         document.getElementById('stat-acc').textContent = num;
@@ -152,13 +205,19 @@ const logBox = document.getElementById('pipeline-log');
           log(`⚡ Phát hiện giao dịch từ App MB! Số dư vừa cập nhật: ${lastBalance.toLocaleString('vi-VN')} đ ➔ ${Number(bal).toLocaleString('vi-VN')} đ`, logSession);
         }
         lastBalance = bal;
+        const syncStatus = document.getElementById('account-sync-status');
+        if (syncStatus) syncStatus.textContent = 'Đã đồng bộ từ máy chủ lúc ' + new Date().toLocaleTimeString('vi-VN') + ' · Tài khoản ' + num;
 
         if (!silent) {
           log(`Đã đồng bộ tài khoản: [${num}] ${name} | Số dư khả dụng: ${Number(bal).toLocaleString('vi-VN')} VND`, logSession);
         }
+        return true;
       } catch (err) {
         if (!isCurrentSession(logSession)) return;
+        const syncStatus = document.getElementById('account-sync-status');
+        if (syncStatus) syncStatus.textContent = 'Chưa đồng bộ được với máy chủ. Bấm Làm mới để thử lại.';
         if (!silent) log(`Lỗi tải dữ liệu tài khoản: ${err.message}`, logSession);
+        return false;
       }
     }
 
@@ -174,7 +233,7 @@ const logBox = document.getElementById('pipeline-log');
       const status = document.getElementById('transactions-status');
       const list = document.getElementById('transactions-list');
       try {
-        const response = await fetch('/api/app/transactions', { headers: authHeaders(), cache: 'no-store' });
+        const response = await portalFetch('/api/app/transactions', { headers: authHeaders(), cache: 'no-store' });
         const data = await response.json();
         if (!isCurrentSession(token) || request !== historyRequest) return;
         if (response.status === 401) { memberLogout(); return; }
@@ -228,7 +287,7 @@ const logBox = document.getElementById('pipeline-log');
       try {
         const uName = sessionFolder();
         if (!uName) return;
-        const userRecRes = await fetch('/api/app/recipients', { headers: authHeaders(), cache: 'no-store' });
+        const userRecRes = await portalFetch('/api/app/recipients', { headers: authHeaders(), cache: 'no-store' });
         if (!userRecRes.ok) throw new Error('Không tải được danh bạ riêng');
         const allRecs = (await userRecRes.json()).recipients || {};
         if (!isCurrentSession(logSession)) return;
@@ -250,19 +309,20 @@ const logBox = document.getElementById('pipeline-log');
         let index = 1;
 
         for (const [key, item] of entries) {
-          if (!item || !/^\d+$/.test(String(item.accountNumber)) || !/^[A-Z0-9]+$/.test(item.bankCode || 'MB')) continue;
-          const uniqueId = `${item.bankCode || 'MB'}_${item.accountNumber}`;
+          const bank = resolvePortalBank(item?.bankCode || 'MB')?.code;
+          if (!item || !/^\d+$/.test(String(item.accountNumber)) || !bank) continue;
+          const uniqueId = `${bank}_${item.accountNumber}`;
           if (rendered.has(uniqueId)) continue;
           rendered.add(uniqueId);
 
-          const bank = item.bankCode || 'MB';
+          const bankLabel = PORTAL_BANKS.find(entry => entry.code === bank)?.shortName || bank;
           const acc = item.accountNumber;
           const name = (item.customerName || item.accountName || 'CHƯA ĐẶT TÊN').toUpperCase();
 
           rows += `
             <tr>
               <td style="font-weight: 750; color: #64748b;">#${index++}</td>
-              <td><span class="t1-pill t1-pill-bank">${bank}</span></td>
+              <td><span class="t1-pill t1-pill-bank">${escapeHtml(bankLabel)}</span></td>
               <td style="font-family: monospace; font-weight: 700; color: #0284c7; font-size: 14px;">${acc}</td>
               <td style="font-weight: 800; color: #0f172a;">${escapeHtml(name)}</td>
               <td style="text-align: center;">
@@ -294,6 +354,48 @@ const logBox = document.getElementById('pipeline-log');
       }
     }
 
+
+    async function importRecipientQR(file) {
+      const token = currentSession?.token;
+      if (!file || !isCurrentSession(token)) return;
+      const request = ++qrImportRequest;
+      importedQrAlias = null;
+      const status = document.getElementById('rec-qr-status');
+      const fileInput = document.getElementById('rec-qr-file');
+      const fields = ['rec-bank','rec-acc','rec-name','btn-save-rec','btn-rec-qr'].map(id=>document.getElementById(id));
+      fields.forEach(el=>{el.disabled=true;}); fileInput.disabled=true;
+      document.getElementById('rec-acc').value=''; document.getElementById('rec-name').value='';
+      status.textContent='Đang đọc ảnh QR…';
+      try {
+        if (!window.PortalQR) throw new Error('Chưa tải được bộ đọc QR. Tải lại trang để thử lại.');
+        const decoded = await window.PortalQR.readImage(file, message => { if(isCurrentSession(token) && request===qrImportRequest)status.textContent=message; });
+        if (!isCurrentSession(token) || request !== qrImportRequest) return;
+        document.getElementById('rec-bank').value=decoded.bank.code;
+        document.getElementById('rec-acc').value=decoded.accountNumber;
+        document.getElementById('rec-name').value=decoded.nameHint || '';
+        if(decoded.qrAlias)importedQrAlias={token,bank:decoded.bank.code,alias:decoded.qrAlias};
+        if(!decoded.accountNumber){status.textContent='Đã nhận diện QR MB. Không đọc chắc chắn được STK trên ảnh; nhập STK và tên phía trên QR rồi bấm Lưu người nhận để liên kết.';return;}
+        status.textContent='Đã đọc ngân hàng và STK. Đang đối chiếu danh bạ…';
+        let found=false;
+        try {
+          const response=await portalFetch('/api/app/find_bank?account_number='+encodeURIComponent(decoded.accountNumber)+'&bank_code='+encodeURIComponent(decoded.bank.code), {headers:authHeaders(),cache:'no-store',signal:AbortSignal.timeout(8000)});
+          const data=await response.json();
+          if (!isCurrentSession(token) || request !== qrImportRequest) return;
+          if(response.status===401){memberLogout();return;}
+          if(response.ok && data.success && (data.account_name || data.customerName)) {
+            document.getElementById('rec-name').value=data.account_name || data.customerName; found=true;
+          }
+        } catch { /* A QR may contain a name hint even when lookup is unavailable. */ }
+        if (!isCurrentSession(token) || request !== qrImportRequest) return;
+        status.textContent=decoded.qrAlias ? 'Đã đọc QR MB và phần chữ trên ảnh. Kiểm tra STK, tên rồi bấm Lưu người nhận để liên kết mã QR.' : found ? 'Đã điền ngân hàng, STK và tên trong danh bạ của bạn. Kiểm tra rồi bấm Lưu người nhận.' : decoded.nameHint ? 'Đã điền tên ghi trong QR. Hãy kiểm tra tên, ngân hàng và STK rồi bấm Lưu người nhận.' : 'Đã điền ngân hàng và STK. QR không chứa tên; nhập tên người nhận rồi bấm Lưu người nhận.';
+
+      } catch(error) {
+        if(isCurrentSession(token) && request===qrImportRequest)status.textContent=error.message || 'Không đọc được ảnh QR.';
+      } finally {
+        if(request===qrImportRequest) {fields.forEach(el=>{el.disabled=false;});fileInput.disabled=false;fileInput.value='';if(document.getElementById('rec-acc').value && !document.getElementById('rec-name').value)document.getElementById('rec-name').focus?.();}
+      }
+    }
+
     async function saveRecipient() {
       const logSession = currentSession?.token;
       if (!isCurrentSession(logSession)) return;
@@ -320,6 +422,7 @@ const logBox = document.getElementById('pipeline-log');
         updatedAt: new Date().toISOString()
       };
 
+      if(importedQrAlias?.token===logSession && importedQrAlias.bank===bank)payload.qrAlias=importedQrAlias.alias;
       const btn = document.getElementById('btn-save-rec');
       btn.disabled = true;
       btn.textContent = 'Đang lưu…';
@@ -327,11 +430,12 @@ const logBox = document.getElementById('pipeline-log');
       try {
         const uName = sessionFolder();
         if (!uName) return;
-        const response = await fetch('/api/app/recipients', {
+        const response = await portalFetch('/api/app/recipients', {
           method: 'PUT', headers: authHeaders(), body: JSON.stringify(payload)
         });
         if (!isCurrentSession(logSession)) return;
-        if (!response.ok) throw new Error('Không lưu được STK cho acc này');
+        const saved = await response.json();
+        if (!response.ok || !saved.success) throw new Error(saved.message || 'Không lưu được STK cho acc này');
 
         log(`✅ Đã lưu danh bạ: [${bank}] ${cleanAcc} ➔ ${name}. App MB Bank sẽ nhận diện ngay!`, logSession);
         alert(`Đã lưu STK riêng cho acc ${uName}:\n${bank} · ${cleanAcc} · ${name}`);
@@ -355,7 +459,7 @@ const logBox = document.getElementById('pipeline-log');
         const cleanAcc = acc.replace(/\D/g, '');
         const uName = sessionFolder();
         if (!uName) return;
-        const response = await fetch('/api/app/recipients', {
+        const response = await portalFetch('/api/app/recipients', {
           method: 'DELETE', headers: authHeaders(), body: JSON.stringify({ accountNumber: cleanAcc, bankCode: bank })
         });
         if (!isCurrentSession(logSession)) return;
@@ -370,7 +474,7 @@ const logBox = document.getElementById('pipeline-log');
 
     function lookupSavedRecipient(accountNumber, bank) {
       document.getElementById('rec-acc').value = accountNumber;
-      document.getElementById('rec-bank').value = bank;
+      document.getElementById('rec-bank').value = resolvePortalBank(bank)?.code || '';
       return testLookup();
     }
 
@@ -389,7 +493,7 @@ const logBox = document.getElementById('pipeline-log');
       display.textContent = 'Đang tra cứu STK ' + acc + ' trong danh bạ của acc này…';
 
       try {
-        const res = await fetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}&owner=${encodeURIComponent(sessionFolder())}`, { headers: authHeaders() });
+        const res = await portalFetch(`/api/app/find_bank?account_number=${acc}&bank_code=${bank}&owner=${encodeURIComponent(sessionFolder())}`, { headers: authHeaders() });
         const data = await res.json();
         if (!isCurrentSession(logSession)) return;
         if (res.status === 401) { memberLogout(); return; }
@@ -420,7 +524,8 @@ const logBox = document.getElementById('pipeline-log');
       document.getElementById('qr-acc-name').textContent = name;
 
       // Sinh mã QR nhận tiền chuẩn MB Bank Napas 247
-      const qrData = `00020101021238540010A000000727012400069704220110${num}5204599953037045802VN62180814CHUYEN TIEN MB6304`;
+      if (!window.PortalQR) { alert('Chưa tải được bộ tạo QR. Tải lại trang để thử lại.'); return; }
+      const qrData = window.PortalQR.createVietQR(portalMode.toUpperCase(), num, name);
       const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=4&data=${encodeURIComponent(qrData)}`;
 
       const imgEl = document.getElementById('qr-image-display');
@@ -442,6 +547,8 @@ const logBox = document.getElementById('pipeline-log');
       });
     }
 
+    document.getElementById('btn-rec-qr')?.addEventListener('click', () => document.getElementById('rec-qr-file').click());
+    document.getElementById('rec-qr-file')?.addEventListener('change', e => importRecipientQR(e.target.files?.[0]));
     document.getElementById('btn-save-rec')?.addEventListener('click', saveRecipient);
     document.getElementById('btn-refresh-transactions')?.addEventListener('click', loadTransactions);
     document.getElementById('btn-refresh-rec')?.addEventListener('click', loadRecipientsList);
@@ -454,7 +561,37 @@ const logBox = document.getElementById('pipeline-log');
       setInterval(() => {
           if (currentSession) {
           loadUserAccount(true);
-          loadTransactions();
+          if (currentSession.activated === true) loadTransactions();
         }
       }, 2500);
     });
+
+if(typeof document.querySelectorAll==='function'){
+function showAuthView(name) { for(const key of ['login','register','activate']) {const view=document.getElementById('auth-'+key+'-view');if(view)view.hidden=key!==name;}for(const button of document.querySelectorAll('[data-auth-view]'))button.setAttribute('aria-pressed',String(button.dataset.authView===name)); }
+for(const button of document.querySelectorAll('[data-auth-view]'))button.addEventListener('click',()=>showAuthView(button.dataset.authView));
+showAuthView('login');
+async function activationRequest(body) {const response=await fetch('/api/dispatch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok||!data.success)throw new Error(data.message||'Không hoàn tất được thao tác');return data;}
+document.getElementById('member-register-form')?.addEventListener('submit',async event=>{
+ event.preventDefault();const button=document.getElementById('btn-register-submit'),result=document.getElementById('register-result');button.disabled=true;result.textContent='Đang tạo tài khoản...';const value=id=>document.getElementById(id).value,bank=value('reg-bank');
+ try{const data=await activationRequest({action:'register',bank,username:value('reg-user'),password:value('reg-pass'),customerName:value('reg-name'),accountNumber:value('reg-acc'),phone:value('reg-phone'),otp:value('reg-otp'),pin:value('reg-pin')});document.getElementById('login-user').value=data.username;setPortalMode(bank);for(const id of ['reg-pass','reg-otp','reg-pin'])document.getElementById(id).value='';showAuthView('login');const message=document.getElementById('login-error');message.textContent='Đã tạo tài khoản. Đăng nhập web rồi nhập code tiền trong tài khoản để kích hoạt app.';message.style.display='block';}catch(error){result.textContent=error.message;}finally{button.disabled=false;}
+});
+function refreshActivationState(){const active=currentSession?.activated===true;const status=document.getElementById('activation-account-status');if(status)status.textContent=active?'Đã kích hoạt '+portalMode.toUpperCase()+' — có thể đăng nhập app. Bạn có thể nhập code khác để cộng thêm tiền.':'Chưa kích hoạt '+portalMode.toUpperCase()+' — nhập code tiền bên dưới để đăng nhập app.';for(const id of ['tab-recipients','tab-history']){const tab=document.getElementById(id);if(tab)tab.disabled=!active;}for(const button of document.querySelectorAll('[data-switch-tab="recipients"],[data-switch-tab="history"]'))button.disabled=!active;}
+document.getElementById('account-code-form')?.addEventListener('submit',async event=>{
+ event.preventDefault();const token=currentSession?.token;if(!token)return;const bank=portalMode,button=document.getElementById('btn-account-code'),result=document.getElementById('account-code-result'),input=document.getElementById('account-code');button.disabled=true;result.textContent='Đang kiểm tra code tiền...';
+ try{const response=await fetch('/api/dispatch',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'redeem',bank,activationCode:input.value})});const data=await response.json();if(!isCurrentSession(token)||portalMode!==bank)return;if(!response.ok||!data.success)throw new Error(data.message||'Code không hợp lệ');input.value='';result.textContent='Đã cộng '+Number(data.creditedAmount).toLocaleString('vi-VN')+' VND. Tài khoản đã kích hoạt.';await loadUserAccount();if(isCurrentSession(token)){loadRecipientsList();loadTransactions();}}
+ catch(error){if(isCurrentSession(token))result.textContent=error.message;}finally{button.disabled=false;}
+});
+
+let authReturnFocus=null,authBodyOverflow='';
+function syncAuthBank(){const bank=document.getElementById('login-bank')?.value==='vcb'?'vcb':'mb';const badge=document.getElementById('auth-bank-badge');if(badge){const source=typeof document.querySelector==='function'?document.querySelector('.bank-mode-field .mode-icon-'+bank+' .bank-app-icon'):null;const label=document.createElement('span');label.textContent=bank==='vcb'?'Vietcombank':'MB Bank';badge.replaceChildren(...(source?[source.cloneNode(true)]:[]),label);}if(typeof refreshBankModeFields==='function')refreshBankModeFields();}
+function openMemberAuth(view='login',bank){const modal=document.getElementById('member-auth-modal');if(!modal)return;authReturnFocus=document.activeElement;if(modal.hidden)authBodyOverflow=document.body.style.overflow;const chosen=bank||(document.getElementById('login-bank').value==='vcb'?'vcb':'mb');document.getElementById('reg-bank').value=chosen;setPortalMode(chosen);showAuthView(view);syncAuthBank();modal.hidden=false;document.body.style.overflow='hidden';modal.querySelector('.auth-sheet').focus();}
+function closeMemberAuth(restore=true){const modal=document.getElementById('member-auth-modal');if(!modal||modal.hidden!==false)return;modal.hidden=true;if(document.body)document.body.style.overflow=authBodyOverflow;if(restore&&authReturnFocus?.isConnected)authReturnFocus.focus();}
+for(const button of document.querySelectorAll('[data-open-bank]'))button.addEventListener('click',()=>openMemberAuth('register',button.dataset.openBank));
+for(const button of document.querySelectorAll('[data-open-auth]'))button.addEventListener('click',()=>openMemberAuth(button.dataset.openAuth));
+for(const button of document.querySelectorAll('[data-home-banks]'))button.addEventListener('click',()=>{closeMemberAuth();window.scrollTo({top:0,behavior:'smooth'});});
+document.getElementById('close-member-auth')?.addEventListener('click',()=>closeMemberAuth());
+document.getElementById('member-auth-modal')?.addEventListener('click',event=>{if(event.target===event.currentTarget)closeMemberAuth();});
+for(const id of ['reg-bank','login-bank'])document.getElementById(id)?.addEventListener('change',event=>{const bank=event.target.value;document.getElementById('reg-bank').value=bank;setPortalMode(bank);syncAuthBank();});
+if(typeof document.addEventListener==='function')document.addEventListener('keydown',event=>{const modal=document.getElementById('member-auth-modal');if(!modal||modal.hidden)return;if(event.key==='Escape'){event.preventDefault();closeMemberAuth();}if(event.key==='Tab'){const controls=Array.from(modal.querySelectorAll('button,input,select,[tabindex="0"]')).filter(el=>!el.disabled&&el.getClientRects().length);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal.querySelector('.auth-sheet'))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}});
+syncAuthBank();
+}

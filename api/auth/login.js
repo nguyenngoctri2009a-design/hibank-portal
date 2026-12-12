@@ -1,22 +1,22 @@
-import { issueSession } from '../../lib/session.js';
+import { verifyPassword, isActivated } from '../../lib/credentials.js';
+import { databaseBase, databaseFetch } from '../../lib/database.js';
+import { issueSession, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank Authentication API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
  */
 
-const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
-const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 
 const IGNORED_ROOT_KEYS = new Set(['mbbank', 'api_logs', 'recipients', 'transactions', 'logs', 'config']);
 
 async function getLiveAccountsMap() {
-  const response = await fetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
+  const response = await databaseFetch(databaseBase() + '/.json?ts=' + Date.now(), { cache: 'no-store' });
   if (!response.ok) throw new Error('Không đọc được dữ liệu tài khoản');
   const root = (await response.json()) || {};
   const accountsMap = {};
   for (const [key, value] of Object.entries(root)) {
     if (IGNORED_ROOT_KEYS.has(key) || !value || typeof value !== 'object' || Array.isArray(value)) continue;
-    if ((value.TK || value.username || value.STK || value.accountNumber) && (value.MK || value.password)) {
+    if ((value.TK || value.username || value.STK || value.accountNumber) && (value.passwordHash || value.MK || value.password)) {
       accountsMap[key] = { ...value, _folder: key };
     }
   }
@@ -39,12 +39,14 @@ function buildAccountResponse(acc, token) {
   const num = String(acc.STK || acc.accountNumber || acc.stk || folder).trim();
   const name = String(acc.customerName || acc.accountName || acc.TK || folder).trim().toUpperCase();
   const bal = typeof acc.balance === 'number' ? acc.balance : (typeof acc.TIEN === 'number' ? acc.TIEN : 0);
-  const otp = String(acc.OTP || acc.otp || '111111').trim();
+  const otp = String(acc.pin || acc.OTP || acc.otp || '111111').trim();
   const phone = String(acc.phone || acc.sdt || num).trim();
   const tier = acc.tier || 'MB Priority Digital';
 
   const userAccount = {
     id: 1,
+    activated: isActivated(acc),
+    activation_required: !isActivated(acc),
     _folder: folder,
     username: acc.TK || acc.username || folder,
     accountNumber: num,
@@ -194,6 +196,7 @@ function buildAccountResponse(acc, token) {
 }
 
 export default async function handler(req, res) {
+  markSimulationResponse(res);
   // Do not send credentials or authentication headers to the request log.
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -266,12 +269,13 @@ export default async function handler(req, res) {
   try {
     const { accountsMap } = await getLiveAccountsMap();
     const matched = resolveAccount(accountsMap, userParam);
-    const expectedPass = matched ? String(matched.MK ?? matched.password ?? '') : '';
-    if (!matched || !expectedPass || expectedPass !== passParam) {
+    if (!matched || !verifyPassword(matched, passParam)) {
       return res.status(401).json({ success: false, code: 401, message: 'Tài khoản hoặc mật khẩu không chính xác' });
     }
+    if (matched.locked===true) return res.status(403).json({success:false,code:403,message:'Tài khoản đang bị khóa. Liên hệ quản trị viên.'});
+    if (!isActivated(matched) && req.portalAccess !== true) return res.status(403).json({ success:false, code:403, message:'Tài khoản chưa nhập key tiền để kích hoạt. Vui lòng kích hoạt trên web.' });
     // Login does not select a shared account for other devices.
-    const token = await issueSession(matched);
+    const token = await issueSession(matched, {scope:req.portalAccess === true ? 'portal' : 'app'});
     return res.status(200).json(buildAccountResponse(matched, token));
   } catch (error) {
     return res.status(503).json({ success: false, code: 503, message: 'Không xác thực được tài khoản. Vui lòng thử lại.' });

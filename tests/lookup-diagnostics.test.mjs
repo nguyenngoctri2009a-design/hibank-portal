@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs/promises';
+const source = (await fs.readFile(new URL('../lib/lookup-diagnostics.js',import.meta.url),'utf8')).replace(/^import[^\n]+\n/gm,'').replace('export function','function');
+for (const fails of [false,true]) test('lookup diagnostics redact secrets and preserve response when write '+(fails?'fails':'succeeds'),async()=>{
+ let written;
+ const ctx=vm.createContext({AbortSignal,databaseBase:()=> 'https://looo-9a595-default-rtdb.asia-southeast1.firebasedatabase.app',databaseFetch:(...args)=>ctx.fetch(...args),fetch:async(url,init)=>{written=JSON.parse(init.body);if(fails)throw Error('offline');return {ok:true};}});
+ vm.runInContext(source+';this.attach=attachLookupDiagnostics',ctx);
+ let sent;
+ const res={statusCode:401,json(payload){sent=payload;return payload;}};
+ ctx.attach({headers:{authorization:'Bearer private-secret'},body:{token:'private-token',password:'private-password',code:'private-qr',bank_code:'MB',account_number:'0012345678'}},res,'manual');
+ const payload={success:false,message:'Đăng nhập lại'};
+ await res.json(payload);
+ assert.equal(sent,payload);
+ assert.equal(written.accountLast4,'5678');
+ assert.equal(written.bank,'MB');
+ assert.equal(written.status,401);
+ assert.equal(written.hasAuthorization,true);
+ assert.equal(JSON.stringify(written).includes('private-'),false);
+});
