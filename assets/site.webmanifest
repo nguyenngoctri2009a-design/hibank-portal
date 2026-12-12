@@ -1,0 +1,18 @@
+{
+  "name": "HI BANK",
+  "short_name": "HI BANK",
+  "lang": "vi",
+  "id": "/",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#f4f6f8",
+  "theme_color": "#081435",
+  "icons": [
+    {
+      "src": "/hi-bank-emblem.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

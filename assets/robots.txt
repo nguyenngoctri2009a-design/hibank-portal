@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /member
+Disallow: /api/
+Disallow: /portal/
+Disallow: /mb/
+Disallow: /vcb
+Sitemap: https://hibank-portal.vercel.app/sitemap.xml
