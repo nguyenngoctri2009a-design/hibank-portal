@@ -63,10 +63,10 @@ test('money keys reject invalid amounts and overflow without consuming the key',
 test('missing server credentials or admin configuration never falls back to a public database or hardcoded key',()=>withDatabase(async db=>{
  delete process.env.ADMIN_KEY;assert.equal((await key()).statusCode,503);delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;assert.equal((await register()).statusCode,503);assert.deepEqual(db,{mb:{},vcb:{}});
 }));
-test('customer page contains MB/VCB choices and separate OTP/PIN fields; admin exposes keys only',async()=>{
+test('customer page contains MB/VCB choices and a single PIN field; admin exposes keys only',async()=>{
  const member=await fs.readFile(new URL('../index.html',import.meta.url),'utf8'),admin=await fs.readFile(new URL('../admin.html',import.meta.url),'utf8');
  for(const id of ['login-bank','reg-bank']){const select=member.match(new RegExp('<select[^>]*id="'+id+'"[^>]*>(.*?)</select>'));assert.ok(select);assert.ok(select[1].includes('value="mb"'));assert.ok(select[1].includes('value="vcb"'));}
- for(const id of ['reg-user','reg-pass','reg-otp','reg-pin','reg-acc','account-code'])assert.ok(member.includes('id="'+id+'"'));
+ for(const id of ['reg-user','reg-pass','reg-pin','reg-acc','account-code'])assert.ok(member.includes('id="'+id+'"'));
  assert.ok(admin.includes('id="admin-create-key-form"'));assert.ok(admin.includes('id="key-amount"'));assert.equal(/id="(?:new-pass|new-otp|new-bal|btn-create-acc|deposit-amount)"/.test(admin),false);
 });
 
