@@ -10,7 +10,7 @@ await mkdir(path.join(root, '.build'), { recursive: true });
 await mkdir(path.join(root, 'public'), { recursive: true });
 for (const file of ['hi-bank-logo.svg','hi-bank-icon.svg','hi-bank-card.png','mb-can-giuoc.png']) await copyFile(path.join(root, 'assets', file), path.join(root, 'public', file));
 await build({ entryPoints: [path.join(root, 'src/pages.tsx')], bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic', outfile: path.join(root, '.build/pages.mjs') });
-const { MemberPage, AdminPage } = await import(pathToFileURL(path.join(root, '.build/pages.mjs')).href + '?build=' + Date.now());
+const { MemberPage, AdminPage, AuthRoutePage } = await import(pathToFileURL(path.join(root, '.build/pages.mjs')).href + '?build=' + Date.now());
 const css = await readFile(path.join(root, 'src/portal.css'), 'utf8');
 await build({ entryPoints: [path.join(root, 'src/qr-reader.js')], bundle: true, platform: 'browser', format: 'iife', globalName: 'PortalQR', minify: true, legalComments: 'inline', outfile: path.join(root, 'public/qr-reader.js') });
 const require = createRequire(import.meta.url);
@@ -25,9 +25,9 @@ for (const file of await readdir(coreRoot)) if(file.startsWith('tesseract-core')
 await copyFile(path.join(langRoot,'eng.traineddata.gz'),path.join(root,'public/ocr/lang/eng.traineddata.gz'));
 await build({entryPoints:[path.join(root,'src/ocr-reader.js')],bundle:true,platform:'browser',format:'esm',minify:true,outfile:path.join(root,'public/ocr/ocr-runtime.js')});
 const ui = await readFile(path.join(root, 'src/ui-runtime.js'), 'utf8');
-for (const [file, component, runtimeFile] of [['index.html', MemberPage, 'member-runtime.js'], ['admin.html', AdminPage, 'admin-runtime.js']]) {
-  const runtime = 'const PORTAL_BANKS = ' + JSON.stringify(BANKS).replaceAll('<', '\\u003c') + ';\nconst resolvePortalBank = ' + findBank.toString().replaceAll('BANKS', 'PORTAL_BANKS') + ';\n' + (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + '\n' + ui;
-  const html = '<!DOCTYPE html>\n' + renderToStaticMarkup(component({ css, runtime })) + '\n';
+for (const [file, component, runtimeFile, authView] of [['index.html', MemberPage, 'member-runtime.js'], ['admin.html', AdminPage, 'admin-runtime.js'], ['dang-nhap.html', AuthRoutePage, 'auth-runtime.js', 'login'], ['dang-ky.html', AuthRoutePage, 'auth-runtime.js', 'register']]) {
+  const runtime = 'const PORTAL_BANKS = ' + JSON.stringify(BANKS).replaceAll('<', '\\u003c') + ';\nconst resolvePortalBank = ' + findBank.toString().replaceAll('BANKS', 'PORTAL_BANKS') + ';\n' + (await readFile(path.join(root, 'src', runtimeFile), 'utf8')) + (authView ? '' : '\n' + ui);
+  const html = '<!DOCTYPE html>\n' + renderToStaticMarkup(component({ css, runtime, authView })) + '\n';
   await writeFile(path.join(root, file), html);
   await writeFile(path.join(root, 'public', file), html);
   console.log('Built ' + file);
