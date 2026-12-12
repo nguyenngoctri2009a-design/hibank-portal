@@ -10,9 +10,9 @@ const logBox = document.getElementById('pipeline-log');
     let lastBalance = null;
     let profileInFlight = null;
     let portalMode = 'mb';
-    try { portalMode = sessionStorage.getItem('portal_mode_v1') === 'vcb' ? 'vcb' : 'mb'; } catch {}
+    try { sessionStorage.setItem('portal_mode_v1','mb'); } catch {}
     const tokenStorageKey = () => portalMode === 'vcb' ? 'vcb_member_token_v1' : 'mb_member_token_v1';
-    function setPortalMode(mode) { portalMode = mode === 'vcb' ? 'vcb' : 'mb'; try { sessionStorage.setItem('portal_mode_v1',portalMode); } catch {} const field=document.getElementById('login-bank'); if(field)field.value=portalMode; }
+    function setPortalMode(mode) { portalMode = 'mb'; try { sessionStorage.setItem('portal_mode_v1',portalMode); } catch {} const field=document.getElementById('login-bank'); if(field)field.value=portalMode; }
     function portalFetch(url,init) { return fetch(typeof url==='string' && url.startsWith('/api/') ? '/portal/'+portalMode+url : url,init); }
     setPortalMode(portalMode);
     function readSavedToken() { try { return sessionStorage.getItem(tokenStorageKey()); } catch { return null; } }
