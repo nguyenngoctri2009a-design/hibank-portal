@@ -37,6 +37,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/maintenance/pending-accounts",
+      "destination": "/api/dispatch?cleanupPending=1"
+    },
+    {
       "source": "/dang-nhap",
       "destination": "/dang-nhap.html"
     },
@@ -155,5 +159,11 @@
   ],
   "buildCommand": "pnpm run build",
   "outputDirectory": "public",
-  "framework": null
+  "framework": null,
+  "crons": [
+    {
+      "path": "/api/maintenance/pending-accounts",
+      "schedule": "0 17 * * *"
+    }
+  ]
 }

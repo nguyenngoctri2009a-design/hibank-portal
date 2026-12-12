@@ -11,6 +11,7 @@ import { decodeVietQR, crc16 } from '../lib/vietqr.js';
 const sourceFor = async file => (await fs.readFile(new URL('../' + file, import.meta.url), 'utf8')).replace(/^import[^\n]+\n/gm, '').replaceAll('export default ', '').replaceAll('export ', '');
 const loginSource = await sourceFor('api/auth/login.js');
 const sessionSource = await sourceFor('lib/session.js');
+const pendingSource = await sourceFor('lib/pending-accounts.js');
 const memberHtml = await fs.readFile(new URL('../index.html', import.meta.url), 'utf8');
 const memberSource = memberHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
 const account = { active:true, activationCreditTotal:1, TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '123456', phone: '0900123456', balance: 0, OTP: '001234' };
@@ -34,6 +35,7 @@ function apiContext(source, db, options = {}) {
     if (method === 'DELETE') delete parent[key];
     return { ok: true, status: 200, headers: { get: name => name.toLowerCase() === 'etag' && !options.noEtag ? version : null }, json: async () => snapshot };
   } });
+  new vm.Script(pendingSource).runInContext(context);
   new vm.Script(sessionSource).runInContext(context);
   context.getLiveAccountsMap = context.loadAccounts;
   new vm.Script('this.handler = (function () {\n' + source + '\nreturn handler;})()').runInContext(context);

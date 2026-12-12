@@ -1,3 +1,4 @@
+import {cleanupExpiredPending,isExpiredPending} from '../../lib/pending-accounts.js';
 import { verifyPassword, isActivated } from '../../lib/credentials.js';
 import { databaseBase, databaseFetch } from '../../lib/database.js';
 import { issueSession, markSimulationResponse } from '../../lib/session.js';
@@ -272,6 +273,7 @@ export default async function handler(req, res) {
     if (!matched || !verifyPassword(matched, passParam)) {
       return res.status(401).json({ success: false, code: 401, message: 'Tài khoản hoặc mật khẩu không chính xác' });
     }
+    if(isExpiredPending(matched)){await cleanupExpiredPending();return res.status(410).json({success:false,code:410,message:'Tài khoản chưa kích hoạt quá 24 giờ đã hết hạn. Vui lòng đăng ký lại.'});}
     if (matched.locked===true) return res.status(403).json({success:false,code:403,message:'Tài khoản đang bị khóa. Liên hệ quản trị viên.'});
     if (!isActivated(matched) && req.portalAccess !== true) return res.status(403).json({ success:false, code:403, message:'Tài khoản chưa nhập key tiền để kích hoạt. Vui lòng kích hoạt trên web.' });
     // Login does not select a shared account for other devices.

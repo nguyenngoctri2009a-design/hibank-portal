@@ -1,3 +1,4 @@
+import pendingCleanupCron from '../lib/pending-cleanup-cron.js';
 import vcbCompatibility from '../lib/vcb.js';
 import login from './auth/login.js';
 import profile from './app/user-bank-account.js';
@@ -16,7 +17,9 @@ export default async function handler(req,res) {
  if(req.method==='OPTIONS')return res.status(204).end();
  try {
   let body=req.body||{};if(typeof body==='string'){try{body=JSON.parse(body);}catch{return res.status(400).json({success:false,message:'JSON không hợp lệ'});}}
-  const query=req.query||{},request={method:req.method,url:req.url,headers:req.headers||{},body,query};
+  const query=req.query||{};
+  if(query.cleanupPending==='1')return await pendingCleanupCron(req,res);
+  const request={method:req.method,url:req.url,headers:req.headers||{},body,query};
   if(Object.hasOwn(query,'vcbRoute'))return await withBank('vcb',()=>vcbCompatibility(request,res));
   if(Object.hasOwn(query,'portalRoute')||Object.hasOwn(query,'mbRoute')) {
    const raw=query.portalRoute??query.mbRoute,route=(Array.isArray(raw)?raw.join('/'):String(raw)).replace(/^\/+|\/+$/g,'');
