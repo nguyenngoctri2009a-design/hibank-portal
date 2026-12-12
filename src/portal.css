@@ -151,3 +151,25 @@ html:root button:disabled{opacity:.48;cursor:not-allowed;transform:none;filter:n
 @media(max-width:600px){html:root .balance-actions button.t1-btn{padding-inline:12px}html:root .account-actions button.t1-btn{min-height:44px}}
 @media(prefers-reduced-motion:reduce){html:root :is(button,.entry-login,.entry-primary,.entry-secondary,.entry-panel-button,.auth-home-link){transition:none!important;transform:none!important}}
 @media(prefers-reduced-transparency:reduce),(prefers-contrast:more){html:root :is(button.t1-btn,button.t1-btn.t1-btn-secondary,.amount-chip,.entry-login,.entry-secondary,.auth-home-link,.quick-link,.auth-close,.auth-switch button[aria-pressed=true],.tab-nav button[aria-selected=true]){background:#fff;color:#21467c;border-color:#8098ba;backdrop-filter:none;-webkit-backdrop-filter:none}html:root :is(button.t1-btn.t1-btn-primary,button.t1-btn.t1-btn-success,button.t1-btn.t1-btn-gold,.entry-primary,.entry-panel-button){background:#235cce;color:#fff;border-color:#235cce}html:root :is(button.t1-btn.t1-btn-danger,button.t1-btn.danger-button){background:#fff0ee;color:#982329;border-color:#b35f60}html:root .sidebar{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+/* Compact code redemption card. */
+#panel-activation .account-activation{width:min(100%,560px);margin:0 auto;padding:30px;border-radius:28px;border:1px solid #e1e8f4;background:linear-gradient(155deg,#fff,#fbfcff);box-shadow:0 12px 36px -20px #36599135}
+.activation-heading{display:flex;align-items:center;gap:15px}
+.activation-symbol{display:grid;place-items:center;width:52px;height:52px;flex-shrink:0;border-radius:17px;background:linear-gradient(145deg,#edf4ff,#e0eaff);border:1px solid #d4e3ff;color:#2764df;box-shadow:inset 0 1px 1px #fff}
+.activation-symbol svg{width:25px;height:25px;stroke-width:2}
+.activation-heading h2{font-size:23px;letter-spacing:-.035em;color:#18345b}
+.activation-heading p{font-size:12px;color:#7586a0;line-height:1.6;margin-top:6px}
+#activation-account-status{display:table;margin:22px 0 25px;padding:6px 11px;font-size:11px;font-weight:600;color:#49678c;background:#eff4fb;border:1px solid #e1eaf7;border-radius:99px;line-height:1.5}
+#activation-account-status:empty,#account-code-result:empty{display:none}
+.account-activation .activation-compose{display:grid;grid-template-columns:1fr;gap:15px;align-items:stretch}
+.account-activation .activation-compose .t1-field{gap:9px}
+.account-activation .t1-label{font-size:12px;color:#455f80;padding-left:2px}
+.account-activation .t1-input{min-height:56px;padding:15px 16px;border-radius:16px;border:1px solid #d9e3f2;background:#f5f8fd;color:#26466f;font-size:16px;box-shadow:inset 0 1px 3px #244d7f07}
+.account-activation .t1-input::placeholder{font-size:13px;color:#91a0b5}
+.account-activation .t1-input:focus{background:#fff;border-color:#6396ef;box-shadow:0 0 0 4px #3f7cf012;outline:0}
+html:root .account-activation button.t1-btn.t1-btn-primary{min-height:50px;border-radius:16px;background:linear-gradient(145deg,#377ff0,#2861dc);border-color:#326be2;box-shadow:inset 0 1px 1px #ffffff60,0 5px 12px #2964de1f;font-size:13px;gap:10px}
+.account-activation button svg{order:1;width:17px;height:17px}
+.activation-hint{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:20px;color:#8998ad;font-size:11px}
+.activation-hint svg{width:13px;height:13px}
+#account-code-result:not(:empty){margin:16px 0 0;padding:12px 14px;border-radius:13px;background:#eff5ff;color:#3f608b;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+@media(max-width:600px){#panel-activation .account-activation{padding:24px 20px;border-radius:24px}.activation-heading{gap:12px}.activation-heading h2{font-size:21px}.activation-symbol{width:46px;height:46px;border-radius:15px}.activation-heading p{font-size:11px}#activation-account-status{margin:20px 0 23px}}
