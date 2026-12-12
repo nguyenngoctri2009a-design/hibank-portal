@@ -74,3 +74,5 @@ button.t1-btn:disabled{opacity:.5;transform:none;box-shadow:inset 0 1px 1px #fff
 .entry-preview.entry-preview-image{padding:0;background:#20151f;box-shadow:0 10px 25px #331d4920;border-radius:16px;overflow:hidden}.entry-preview.entry-preview-image::before{display:none}.entry-preview-image img{display:block;width:100%;height:auto;aspect-ratio:1736 / 906;object-fit:contain}
 
 .entry-bank-image{display:block;width:47px;height:47px;flex-shrink:0;object-fit:contain;border-radius:13px;background:#082448}
+
+.entry-bank-heading .mb-bank-wordmark{display:block;width:110px;height:26px;color:#15365e;overflow:visible}.entry-bank-heading h2:has(.mb-bank-wordmark){line-height:1}
