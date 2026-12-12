@@ -114,3 +114,5 @@ button.t1-btn:disabled{opacity:.5;transform:none;box-shadow:inset 0 1px 1px #fff
 @media(prefers-reduced-motion:reduce){.auth-route-card{animation:none}.auth-route-card .t1-input,.auth-route-card form>.t1-btn{transition:none}.auth-route-card form>.t1-btn:not(:disabled):hover,.auth-route-card form>.t1-btn:not(:disabled):active{transform:none}}
 
 .hi-brand-image{display:block;width:100%;height:100%;object-fit:contain}
+
+@media(max-width:850px){#portal-view .tab-nav{grid-template-columns:repeat(5,minmax(0,1fr))}#portal-view .tab-nav button{min-width:0}#portal-view .tab-nav button span{white-space:nowrap}}
