@@ -1,3 +1,4 @@
+import { passwordRevision } from '../../lib/credentials.js';
 import { randomBytes } from 'node:crypto';
 import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, markSimulationResponse, simulationNotice } from '../../lib/session.js';
 /**
@@ -72,7 +73,7 @@ export default async function handler(req, res) {
   const senderBal = typeof senderAcc.balance === 'number' ? senderAcc.balance : (typeof senderAcc.TIEN === 'number' ? senderAcc.TIEN : 0);
   const senderName = String(senderAcc.customerName || senderAcc.accountName || senderAcc.TK || folder).trim().toUpperCase();
   const senderNum = senderAcc.STK || senderAcc.accountNumber || senderAcc.stk || folder;
-  const expectedPin = String(senderAcc.OTP || senderAcc.otp || senderAcc.pin || '000000').trim();
+  const expectedPin = String(senderAcc.pin || senderAcc.OTP || senderAcc.otp || '000000').trim();
 
   // 2. Require the PIN for this authenticated sender.
   const rawInputPin = String(
@@ -209,6 +210,8 @@ export default async function handler(req, res) {
     availableBalance: newBal,
     current_balance: newBal,
     currentBalance: newBal,
+    senderName, sender_name: senderName, senderAccount: String(senderNum), sender_account: String(senderNum),
+    recipientName: receiverName, recipient_name: receiverName, recipientAccount: targetAcc, recipient_account: targetAcc,
     receiverName: receiverName,
     receiver_name: receiverName,
     beneficiaryName: receiverName,
@@ -238,7 +241,7 @@ export default async function handler(req, res) {
   // Commit against the latest balance, preserving concurrent admin deposits.
   try {
     const committed = await updateBalanceAtomically(folder, balance => balance - amount, txnRecord, {
-      password: String(senderAcc.MK ?? senderAcc.password ?? ''), pin: rawInputPin
+      credentialVersion: passwordRevision(senderAcc), pin: rawInputPin
     });
     newBal = committed.balance;
     txnRecord = committed.transaction;
@@ -254,7 +257,7 @@ export default async function handler(req, res) {
     is_income: false, isIncome: false,
     targetAccount: String(senderNum), accountNumber: String(senderNum),
     amount, balance: newBal, account_balance: newBal, new_balance: newBal,
-    recipientName: receiverName, recipientAcc: targetAcc, sourceAcc: targetAcc,
+    senderName, senderAccount: String(senderNum), recipientName: receiverName, recipientAccount: targetAcc, recipientAcc: targetAcc, sourceAcc: targetAcc,
     content: desc, description: desc, timestamp: txnRecord.createdAt,
     simulation: true, notice: simulationNotice
   };

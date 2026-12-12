@@ -1,3 +1,5 @@
+import { isActivated } from '../../lib/credentials.js';
+import { databaseBase, databaseFetch } from '../../lib/database.js';
 import { authenticatedAccount, loadAccounts as getLiveAccountsMap, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank User Bank Account API
@@ -5,7 +7,6 @@ import { authenticatedAccount, loadAccounts as getLiveAccountsMap, markSimulatio
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
  */
 
-const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 
 function mapAccountObject(acc, id = 1, isDefault = true) {
@@ -14,12 +15,12 @@ function mapAccountObject(acc, id = 1, isDefault = true) {
   const num = String(acc.STK || acc.accountNumber || acc.stk || folder).trim();
   const name = String(acc.customerName || acc.accountName || acc.TK || folder).trim().toUpperCase();
   const user = acc.TK || acc.username || folder;
-  const otp = String(acc.OTP || acc.otp || '111111').trim();
+  const otp = String(acc.pin || acc.OTP || acc.otp || '111111').trim();
   const phone = String(acc.phone || acc.sdt || num).trim();
   const tier = acc.tier || 'MB Priority Digital';
 
   return {
-    _folder: folder,
+    _folder: folder, activated: isActivated(acc), activation_required: !isActivated(acc),
     id: id,
     is_default: isDefault,
     isDefault: isDefault,
