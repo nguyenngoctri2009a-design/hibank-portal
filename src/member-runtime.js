@@ -85,6 +85,7 @@ const logBox = document.getElementById('pipeline-log');
       closeMemberAuth(false);
       document.getElementById('login-view').style.display = 'none';
       document.getElementById('portal-view').style.display = 'flex';
+      if(typeof showIosInstallPrompt==='function')showIosInstallPrompt();
       if (refreshProfile) loadUserAccount();
       refreshActivationState();
       if (currentSession?.activated === true) { loadRecipientsList(); loadTransactions(); }
