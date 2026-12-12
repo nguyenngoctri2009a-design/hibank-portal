@@ -14,7 +14,7 @@ test('standalone auth pages contain one form each and link to the opposite page'
  assert.ok(login.includes('id="member-login-form"'));assert.equal(login.includes('id="member-register-form"'),false);assert.ok(login.includes('href="/dang-ky"'));
  assert.ok(registration.includes('id="member-register-form"'));assert.equal(registration.includes('id="member-login-form"'),false);assert.ok(registration.includes('href="/dang-nhap"'));
  for(const html of [login,registration])assert.equal(html.includes('class="auth-overlay"'),false);
- const home=await fs.readFile(new URL('../index.html',import.meta.url),'utf8');assert.ok(home.includes('href="/dang-nhap"'));assert.ok(home.includes('href="/dang-ky"'));
+ const home=await fs.readFile(new URL('../index.html',import.meta.url),'utf8');assert.ok(home.includes('href="/dang-nhap"'));assert.match(home, /class="entry-panel-button" href="\/dang-nhap">Bắt đầu với MB Bank/);
 });
 test('successful login stores only session data before navigating to the member account',async()=>{
  const p=page(false,{ok:true,data:{success:true,token:'test-session',user:{username:'alice'}}});p.get('login-user').value=' alice ';p.get('login-pass').value='secret password';await p.submit();
