@@ -42,3 +42,5 @@ Key dùng một lần, ràng buộc chế độ và cộng tiền cùng lịch s
 Nội dung nạp: Nạp tiền bằng mã. Thanh vàng mô phỏng được giữ.
 
 Tùy chọn: ADMIN_KEY_SECONDARY là Secret Production cho khóa quản trị phụ, tối thiểu 4 ký tự. Không đặt giá trị khóa trong mã nguồn. Khóa chính ADMIN_KEY vẫn bắt buộc và tiếp tục hoạt động. Xóa biến khóa phụ để thu hồi quyền. Redeploy sau khi thêm/sửa biến.
+
+Quản trị tài khoản: chọn MB/VCB, xem thông tin, khóa/mở khóa, đổi mật khẩu, xóa có xác nhận tên đăng nhập. Đổi mật khẩu/khóa thu hồi phiên cũ. Tặng tiền ghi lịch sử với người chuyển CONG TY HUU HAN HI BANK VN, mã yêu cầu chống cộng lặp; tặng tiền không tự bỏ qua yêu cầu code kích hoạt.

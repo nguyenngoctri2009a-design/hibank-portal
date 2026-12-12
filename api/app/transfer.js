@@ -38,7 +38,7 @@ export default async function handler(req, res) {
   // 1. Tìm tài khoản người gửi trên Firebase
   let accountsMap;
   try { ({ accountsMap } = await getLiveAccountsMap()); }
-  catch { return res.status(503).json({ success: false, message: 'Không tải được tài khoản mô phỏng' }); }
+  catch { return res.status(503).json({ success: false, message: 'Không tải được tài khoản' }); }
   const b = (body && typeof body.data === 'object') ? body.data : body;
 
   const rawSender = String(
@@ -241,7 +241,7 @@ export default async function handler(req, res) {
   // Commit against the latest balance, preserving concurrent admin deposits.
   try {
     const committed = await updateBalanceAtomically(folder, balance => balance - amount, txnRecord, {
-      credentialVersion: passwordRevision(senderAcc), pin: rawInputPin
+      credentialVersion: passwordRevision(senderAcc), authVersion: String(senderAcc.authVersion||''), pin: rawInputPin
     });
     newBal = committed.balance;
     txnRecord = committed.transaction;

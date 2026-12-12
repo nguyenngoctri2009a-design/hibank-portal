@@ -272,6 +272,7 @@ export default async function handler(req, res) {
     if (!matched || !verifyPassword(matched, passParam)) {
       return res.status(401).json({ success: false, code: 401, message: 'Tài khoản hoặc mật khẩu không chính xác' });
     }
+    if (matched.locked===true) return res.status(403).json({success:false,code:403,message:'Tài khoản đang bị khóa. Liên hệ quản trị viên.'});
     if (!isActivated(matched) && req.portalAccess !== true) return res.status(403).json({ success:false, code:403, message:'Tài khoản chưa nhập key tiền để kích hoạt. Vui lòng kích hoạt trên web.' });
     // Login does not select a shared account for other devices.
     const token = await issueSession(matched, {scope:req.portalAccess === true ? 'portal' : 'app'});
