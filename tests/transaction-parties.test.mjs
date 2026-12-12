@@ -19,7 +19,20 @@ test('MB transfer bill response and API history agree on recipient instead of du
  const key=await call({action:'key_create',bank:'mb',amount:1000},{},{'x-admin-key':adminSecret});await call({action:'redeem',bank:'mb',activationCode:key.code},{},{authorization:'Bearer '+pending.token});
  const logged=await call({username:'owner',password:fields.password},{mbRoute:'api/auth/login'}),auth={authorization:'Bearer '+logged.token};
  const bill=await call({recipient_account_number:'001122',recipient_name:'OTHER PERSON',bank_code:'VCB',amount:100,pin:'123456',note:'Payment description'},{mbRoute:'api/app/transfer'},auth);
- const history=await call({},{mbRoute:'api/app/transactions'},auth,'GET'),out=history.data.find(t=>t.type==='OUT'),incoming=history.data.find(t=>t.type==='IN');
+ const native=await call({},{mbRoute:'api/app/transactions'},auth,'GET');
+ const nativeOut=native.data.find(t=>t.id===bill.transaction_id);
+ assert.equal(native.data.filter(t=>t.id===bill.transaction_id).length,1);
+ for(const key of ['recipientName','recipient_name','senderName','sender_name','isIncome','is_income'])assert.equal(Object.hasOwn(nativeOut,key),false);
+ assert.equal(nativeOut.counterparty_name,'OTHER PERSON');
+ assert.equal(nativeOut.description,'Payment description');
+ assert.equal(nativeOut.balance,bill.balance);
+ const profile=await call({},{mbRoute:'api/app/user-bank-account'},auth,'GET');
+ assert.equal(db.mb.owner.balance,900);
+ assert.equal(profile.balance,900);
+ assert.equal(profile.account_balance,900);
+ assert.equal(nativeOut.createdAt,bill.data.account_info.timestamp);
+ assert.equal(nativeOut.timestamp_utc,bill.data.account_info.timestamp_utc);
+ const history=await call({},{portalBank:'mb',portalRoute:'api/app/transactions'},auth,'GET'),out=history.data.find(t=>t.type==='OUT'),incoming=history.data.find(t=>t.type==='IN');
  assert.deepEqual(bill.data.account_info,bill.data.transaction_info);
  assert.equal(bill.data.account_info.amount,100);
  assert.equal(bill.data.account_info.targetAccount,'8386');
@@ -30,5 +43,5 @@ test('MB transfer bill response and API history agree on recipient instead of du
  assert.equal(out.amount,100);assert.equal(out.balance,900);
  assert.equal(out.sender_name,'OWNER NAME');assert.equal(out.sender_account,'8386');assert.equal(out.recipient_name,'OTHER PERSON');assert.equal(out.recipient_account_number,'001122');assert.equal(out.recipient_name,bill.data.receiverName);assert.equal(out.transactionCode,bill.transaction_id);
  assert.equal(incoming.sender_name,'Nạp tiền bằng mã');assert.equal(incoming.recipient_name,'OWNER NAME');assert.notEqual(incoming.sender_name,incoming.recipient_name);
- db.mb.owner.customerName='NEW PROFILE NAME';const refreshed=await call({},{mbRoute:'api/app/transactions'},auth,'GET');assert.equal(refreshed.data.find(t=>t.id===out.id).sender_name,'OWNER NAME');
+ db.mb.owner.customerName='NEW PROFILE NAME';const refreshed=await call({},{portalBank:'mb',portalRoute:'api/app/transactions'},auth,'GET');assert.equal(refreshed.data.find(t=>t.id===out.id).sender_name,'OWNER NAME');
 }));
