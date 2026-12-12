@@ -1,5 +1,5 @@
 import { passwordRevision } from '../../lib/credentials.js';
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, nativeNotificationTime, markSimulationResponse, simulationNotice } from '../../lib/session.js';
 /**
  * MB Bank Transfer API
@@ -179,7 +179,7 @@ export default async function handler(req, res) {
   const bankCode = body.bank_code || body.bankCode || body.bank_code_id || b.bank_code || b.bankCode || 'MB';
   const receiverName = await resolveRecipient(targetAcc, customReceiver, bankCode, senderAcc);
 
-  const txnId = 'TXN-' + Date.now() + '-' + randomBytes(8).toString('hex');
+  const txnId = 'FT' + randomInt(0, 100000000000000).toString().padStart(14, '0');
   let desc = body.note || body.description || body.noi_dung || body.remark || b.note || b.description || b.noi_dung || b.remark || `${senderName} chuyen tien cho ${receiverName}`;
 
   const createdAt = new Date().toISOString();

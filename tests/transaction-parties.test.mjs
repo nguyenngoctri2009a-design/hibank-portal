@@ -22,6 +22,7 @@ test('MB transfer bill response and API history agree on recipient instead of du
  const native=await call({},{mbRoute:'api/app/transactions'},auth,'GET');
  const nativeOut=native.data.find(t=>t.id===bill.transaction_id);
  assert.equal(native.data.filter(t=>t.id===bill.transaction_id).length,1);
+ assert.match(nativeOut.id,/^FT[0-9]{14}$/);assert.equal(nativeOut.transactionCode,bill.transaction_id);
  assert.equal(nativeOut.senderName,'OWNER NAME');assert.equal(nativeOut.sender_name,'OWNER NAME');
  assert.equal(nativeOut.sender_account,'8386');
  assert.equal(nativeOut.recipientName,'OTHER PERSON');assert.equal(nativeOut.recipient_name,'OTHER PERSON');

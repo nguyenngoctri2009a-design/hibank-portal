@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { passwordRevision, verifyPassword, isActivated } from '../lib/credentials.js';
 import { BANKS, findBank } from '../lib/banks.js';
 import { decodeVietQR, crc16 } from '../lib/vietqr.js';
@@ -18,7 +18,7 @@ const account = { active:true, activationCreditTotal:1, TK: 'alice', username: '
 const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
 function apiContext(source, db, options = {}) {
   const calls = [];
-  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, attachLookupDiagnostics() {}, transactionParties, passwordRevision, verifyPassword, isActivated, currentMode:()=> 'mb', databaseBase:()=> 'https://looo-9a595-default-rtdb.asia-southeast1.firebasedatabase.app', databaseFetch:(...args)=>context.fetch(...args), console, fetch: async (url, init = {}) => {
+  const context = vm.createContext({ randomBytes, randomInt, createHash, findBank, decodeVietQR, attachLookupDiagnostics() {}, transactionParties, passwordRevision, verifyPassword, isActivated, currentMode:()=> 'mb', databaseBase:()=> 'https://looo-9a595-default-rtdb.asia-southeast1.firebasedatabase.app', databaseFetch:(...args)=>context.fetch(...args), console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
     if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -697,3 +697,21 @@ test('failed lookup never returns an error sentence as a beneficiary name',async
  }
 });
 
+
+test('FT references have fourteen padded random digits and a collision never debits or overwrites history', async () => {
+  const db=defaultDb();db.alice.balance=1000;
+  const login=await invoke(apiContext(loginSource,db),{username:'alice',password:'Correct Pass'});
+  const api=apiContext(transferSource,db);api.context.randomInt=()=>42;
+  const body={recipient_account:'0777',recipient_name:'OTHER PERSON',amount:100,pin:'001234'};
+  const headers={authorization:'Bearer '+login.data.token};
+  const first=await invoke(api,body,{},headers);
+  assert.equal(first.statusCode,200);assert.equal(first.data.transaction_id,'FT00000000000042');
+  assert.match(first.data.transaction_id,/^FT[0-9]{14}$/);
+  assert.equal(first.data.data.account_info.id,first.data.transaction_id);
+  assert.equal(first.data.data.transaction_info.id,first.data.transaction_id);
+  const recorded=structuredClone(db.alice.transactions[first.data.transaction_id]);
+  const collision=await invoke(api,body,{},headers);
+  assert.equal(collision.statusCode,409);assert.equal(db.alice.balance,900);
+  assert.equal(Object.keys(db.alice.transactions).length,1);
+  assert.deepEqual(db.alice.transactions[first.data.transaction_id],recorded);
+});
