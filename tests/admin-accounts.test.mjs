@@ -24,3 +24,24 @@ test('simultaneous duplicate gift credits once with exact sender snapshots and s
 test('gifts cannot bypass activation or locked status and failed database writes never claim completion',()=>withDatabase(async db=>{db.mb.alice.active=false;db.mb.alice.activationCreditTotal=0;await admin('account_gift',{id:'alice',amount:100,requestId:'test-pending-gift-01'});assert.equal((await login()).statusCode,403);await admin('account_lock',{id:'alice',locked:true});assert.equal((await admin('account_gift',{id:'alice',amount:100,requestId:'test-locked-gift-01'})).statusCode,409);},initial()));
 test('delete requires exact confirmation, revokes owner sessions and removes only selected bank account',()=>withDatabase(async db=>{const old=await login();assert.equal((await admin('account_delete',{id:'alice',confirmAccount:'wrong'})).statusCode,400);assert.ok(db.mb.alice);assert.equal((await admin('account_delete',{id:'alice',confirmAccount:'alice'})).statusCode,200);assert.equal(db.mb.alice,undefined);assert.ok(db.vcb.alice);assert.equal((await profile(old.data.token)).statusCode,401);assert.equal((await login()).statusCode,401);},initial()));
 test('failed gift write preserves balance and history',()=>withDatabase(async db=>{const r=await admin('account_gift',{id:'alice',amount:100,requestId:'test-failed-write-001'});assert.equal(r.statusCode,503);assert.equal(db.mb.alice.balance,1000);assert.equal(db.mb.alice.transactions,undefined);},initial(),{failWrites:true}));
+
+test('custom gift description survives retries and appears in app history',()=>withDatabase(async db=>{
+ const gift={id:'alice',amount:250,description:'  Thưởng tháng 12 — cảm ơn bạn  ',requestId:'test-gift-custom-note-001'};
+ const results=await Promise.all([admin('account_gift',gift),admin('account_gift',gift)]);
+ assert.ok(results.every(r=>r.statusCode===200));assert.equal(db.mb.alice.balance,1250);
+ const transactions=Object.values(db.mb.alice.transactions);assert.equal(transactions.length,1);
+ assert.equal(transactions[0].description,'Thưởng tháng 12 — cảm ơn bạn');
+ const signed=await login();const history=await call({},{mbRoute:'api/app/transactions'},{authorization:'Bearer '+signed.data.token},'GET');
+ assert.equal(history.data.data[0].description,transactions[0].description);
+ assert.equal(history.data.data[0].noi_dung,transactions[0].description);
+ assert.equal((await admin('account_gift',{...gift,description:'Nội dung khác'})).statusCode,409);
+ assert.equal(db.mb.alice.balance,1250);
+},initial()));
+test('gift descriptions validate before writing and blank text retains default',()=>withDatabase(async db=>{
+ for(const description of [42,{},null,'a'.repeat(501),'bad\ntext','bad\u0000text']){
+  const result=await admin('account_gift',{id:'alice',amount:100,description,requestId:'test-invalid-note-001'});
+  assert.equal(result.statusCode,400);assert.equal(db.mb.alice.balance,1000);assert.equal(db.mb.alice.transactions,undefined);
+ }
+ const result=await admin('account_gift',{id:'alice',amount:100,description:'   ',requestId:'test-blank-gift-note-001'});
+ assert.equal(result.statusCode,200);assert.equal(Object.values(db.mb.alice.transactions)[0].description,'Tặng tiền');
+},initial()));
