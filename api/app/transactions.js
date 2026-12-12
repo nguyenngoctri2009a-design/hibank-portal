@@ -38,8 +38,17 @@ function getStoredTransactions(acc, folder, legacyMB = false) {
       // The pre-VCB MB client treats party aliases as notification text. Keep
       // its original history schema; web and VCB retain detailed party aliases.
       const parties = legacyMB && type === 'OUT' ? {} : transactionParties(item, acc);
+      const adminGift = type === 'IN' && id.startsWith('GIFT-');
+      // Legacy MB prefixes description with these recipient-name aliases,
+      // including on incoming gifts. Keep identities in their separate fields.
+      if (legacyMB && adminGift) {
+        delete parties.recipient_name;
+        delete parties.receiver_name;
+        delete parties.to_name;
+      }
+      const giftContent = adminGift ? { transaction_note: description, transactionNote: description, note: description, content: description, remark: description } : {};
       const displayDate = legacyMB ? clock.timestamp : date;
-      return { ...parties, ...clock, id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
+      return { ...parties, ...clock, ...giftContent, id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
         ownerAccountId: folder, ownerAccountNumber: number, accountNumber: number, account_number: number, stk: number, so_tai_khoan: number,
         type, transaction_type: type, transactionType: type, amount, so_tien: amount, soTien: amount,
         balance: Number.isFinite(balance) ? balance : null, new_balance: Number.isFinite(balance) ? balance : null,
