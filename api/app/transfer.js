@@ -1,6 +1,7 @@
+import { currentMode } from '../../lib/database.js';
 import { passwordRevision } from '../../lib/credentials.js';
 import { randomBytes } from 'node:crypto';
-import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, markSimulationResponse, simulationNotice } from '../../lib/session.js';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap, updateBalanceAtomically, nativeNotificationTime, markSimulationResponse, simulationNotice } from '../../lib/session.js';
 /**
  * MB Bank Transfer API
  * Deducts balance directly from the account folder on Firebase
@@ -182,6 +183,7 @@ export default async function handler(req, res) {
   const txnId = 'TXN-' + Date.now() + '-' + randomBytes(8).toString('hex');
   let desc = body.note || body.description || body.noi_dung || body.remark || b.note || b.description || b.noi_dung || b.remark || `${senderName} chuyen tien cho ${receiverName}`;
 
+  const createdAt = new Date().toISOString();
   let txnRecord = {
     ownerAccountId: folder,
     ownerAccountNumber: String(senderNum),
@@ -232,10 +234,10 @@ export default async function handler(req, res) {
     remark: desc,
     transaction_note: desc,
     transactionNote: desc,
-    createdAt: new Date().toISOString(),
-    created_at: new Date().toISOString(),
-    transaction_date: new Date().toISOString(),
-    transactionDate: new Date().toISOString()
+    createdAt,
+    created_at: createdAt,
+    transaction_date: createdAt,
+    transactionDate: createdAt
   };
 
   // Commit against the latest balance, preserving concurrent admin deposits.
@@ -258,7 +260,7 @@ export default async function handler(req, res) {
     targetAccount: String(senderNum), accountNumber: String(senderNum),
     amount, balance: newBal, account_balance: newBal, new_balance: newBal,
     senderName, senderAccount: String(senderNum), recipientName: receiverName, recipientAccount: targetAcc, recipientAcc: targetAcc, sourceAcc: targetAcc,
-    content: desc, description: desc, timestamp: txnRecord.createdAt,
+    content: desc, description: desc, ...nativeNotificationTime(txnRecord.createdAt),
     simulation: true, notice: simulationNotice
   };
 
@@ -276,7 +278,10 @@ export default async function handler(req, res) {
     description: desc,
     noi_dung: desc,
     data: {
-      account_info: accountInfo,
+      // Legacy MB treats account_info as a second notification event.
+      // Keep the receipt separate; VCB still requires account_info internally.
+      transaction_info: accountInfo,
+      ...(currentMode() === 'vcb' ? { account_info: accountInfo } : {}),
       transactionId: txnId,
       transaction_id: txnId,
       amount: amount,

@@ -401,16 +401,24 @@ test('overlapping profile refreshes share one request and one server balance', a
 });
 
 for (const [initial, amount, expected] of [[500000000, 200000000, 300000000], [545356206, 200000000, 345356206]]) {
-  test('confirmed native notification uses committed ending balance ' + expected, async () => {
+  test('MB receipt preserves committed ending balance without a duplicate notification event ' + expected, async () => {
     const db = defaultDb(); db.alice.balance = initial;
     const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
     const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount, pin: '001234', note: 'Noi dung thu nghiem' }, {}, { authorization: 'Bearer ' + login.data.token });
     assert.equal(result.statusCode, 200);
-    const event = result.data.data.account_info;
+    assert.equal(Object.hasOwn(result.data.data, 'account_info'), false);
+    const event = result.data.data.transaction_info;
     assert.equal(event.balance, expected); assert.equal(event.account_balance, expected); assert.equal(event.new_balance, expected);
     assert.equal(event.balance, db.alice.balance); assert.equal(event.amount, amount);
     assert.equal(event.type, 'OUT'); assert.equal(event.is_income, false); assert.equal(event.targetAccount, '123456');
     assert.equal(event.id, result.data.transaction_id); assert.equal(event.simulation, true);
+    const stored = db.alice.transactions[event.id];
+    assert.equal(event.timestamp_utc, stored.createdAt);
+    assert.equal(event.time_zone, 'Asia/Ho_Chi_Minh');
+    assert.equal(event.timestamp, new Date(Date.parse(stored.createdAt) + 7 * 3600000).toISOString().slice(0, 19));
+    assert.equal(stored.createdAt, stored.created_at);
+    assert.equal(stored.createdAt, stored.transaction_date);
+    assert.equal(stored.createdAt, stored.transactionDate);
     assert.equal(event.description, 'Noi dung thu nghiem'); assert.ok(event.notice.includes('KHÔNG PHẢI TIỀN THẬT'));
   });
 }
@@ -418,7 +426,7 @@ test('failed commit never returns a confirmed notification payload', async () =>
   const db = defaultDb(); db.alice.balance = 500000000;
   const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
   const result = await invoke(apiContext(transferSource, db, { failWrites: true }), { account_number: '0777', amount: 200000000, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
-  assert.equal(result.statusCode, 503); assert.equal(result.data.data?.account_info, undefined); assert.equal(db.alice.balance, 500000000);
+  assert.equal(result.statusCode, 503); assert.equal(result.data.data?.account_info, undefined); assert.equal(result.data.data?.transaction_info, undefined); assert.equal(db.alice.balance, 500000000);
 });
 
 

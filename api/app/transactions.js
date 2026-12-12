@@ -1,6 +1,6 @@
 import { transactionParties } from '../../lib/transaction-parties.js';
 import { databaseBase, databaseFetch } from '../../lib/database.js';
-import { authenticatedAccount, loadAccounts as getLiveAccountsMap, markSimulationResponse } from '../../lib/session.js';
+import { authenticatedAccount, loadAccounts as getLiveAccountsMap, nativeNotificationTime, markSimulationResponse } from '../../lib/session.js';
 /**
  * MB Bank Transactions API
  * SINGLE SOURCE OF TRUTH: Firebase Realtime Database
@@ -34,7 +34,7 @@ function getStoredTransactions(acc, folder) {
       const counterpartyName = String(item.counterparty_name || item.counterpartyName || (type === 'IN' ? item.senderName || item.sender_name : item.receiverName || item.receiver_name) || '');
       const counterpartyAccount = String(item.counterparty_account || item.counterpartyAccount || (type === 'IN' ? item.senderAccount || item.sender_account : item.receiverAccount || item.receiver_account) || '');
       const bank = String(item.counterparty_bank || item.counterpartyBank || item.bankCode || item.bank_code || '');
-      return { ...transactionParties(item, acc), id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
+      return { ...transactionParties(item, acc), ...nativeNotificationTime(date), id, transaction_id: id, transactionId: id, trans_id: id, transactionCode: id, transaction_code: id,
         ownerAccountId: folder, ownerAccountNumber: number, accountNumber: number, account_number: number, stk: number, so_tai_khoan: number,
         type, transaction_type: type, transactionType: type, amount, so_tien: amount, soTien: amount,
         balance: Number.isFinite(balance) ? balance : null, new_balance: Number.isFinite(balance) ? balance : null,
