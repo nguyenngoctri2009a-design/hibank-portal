@@ -22,7 +22,7 @@ window.addEventListener('DOMContentLoaded', () => {
     for (const button of workspace.querySelectorAll('[data-switch-tab]')) button.addEventListener('click', () => activateWorkspaceTab(workspace, button.dataset.switchTab));
   }
   const actions = document.documentElement.dataset.app === 'admin'
-    ? { lockAdmin, loadAdminData, generateRandomAcc, generateRandomPhone, closeEditModal, submitEditAccount, closeDepositModal, submitDeposit }
+    ? { lockAdmin, loadAdminData }
     : { memberLogout, loadUserAccount, showMyVietQR, closeVietQRModal, copyMyStk };
   for (const button of document.querySelectorAll('[data-action]')) button.addEventListener('click', () => actions[button.dataset.action]?.());
   for (const button of document.querySelectorAll('[data-deposit-amount]')) button.addEventListener('click', () => setDepositAmount(Number(button.dataset.depositAmount)));

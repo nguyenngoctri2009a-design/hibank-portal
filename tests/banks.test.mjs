@@ -35,8 +35,8 @@ test('bank API serves the complete shared catalog in existing response fields', 
   assert.deepEqual(res.data.data.banks, BANKS);
 });
 
-test('member and admin bank selects contain every catalog option', async () => {
-  for (const [file, id] of [['index.html', 'rec-bank'], ['admin.html', 'deposit-sender-bank']]) {
+test('member recipient select contains every catalog bank', async () => {
+  for (const [file, id] of [['index.html', 'rec-bank']]) {
     const html = await fs.readFile(new URL('../' + file, import.meta.url), 'utf8');
     const select = html.match(new RegExp('<select[^>]*id="' + id + '"[^>]*>([\\s\\S]*?)</select>'));
     assert.ok(select, id);

@@ -1,8 +1,10 @@
+import {transactionParties} from '../lib/transaction-parties.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import { randomBytes, createHash } from 'node:crypto';
+import { passwordRevision, verifyPassword, isActivated } from '../lib/credentials.js';
 import { BANKS, findBank } from '../lib/banks.js';
 import { decodeVietQR, crc16 } from '../lib/vietqr.js';
 
@@ -11,12 +13,12 @@ const loginSource = await sourceFor('api/auth/login.js');
 const sessionSource = await sourceFor('lib/session.js');
 const memberHtml = await fs.readFile(new URL('../index.html', import.meta.url), 'utf8');
 const memberSource = memberHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
-const account = { TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '123456', phone: '0900123456', balance: 0, OTP: '001234' };
+const account = { active:true, activationCreditTotal:1, TK: 'alice', username: 'alice', MK: 'Correct Pass', STK: '123456', phone: '0900123456', balance: 0, OTP: '001234' };
 
 const defaultDb = () => ({ mbbank: { active_account: 'bob' }, alice: { ...account }, bob: { ...account, TK: 'bob', username: 'bob', STK: '999999', phone: '0900999999', MK: 'Bob Pass', balance: 500 } });
 function apiContext(source, db, options = {}) {
   const calls = [];
-  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, attachLookupDiagnostics() {}, console, fetch: async (url, init = {}) => {
+  const context = vm.createContext({ randomBytes, createHash, findBank, decodeVietQR, attachLookupDiagnostics() {}, transactionParties, passwordRevision, verifyPassword, isActivated, currentMode:()=> 'mb', databaseBase:()=> 'https://looo-9a595-default-rtdb.asia-southeast1.firebasedatabase.app', databaseFetch:(...args)=>context.fetch(...args), console, fetch: async (url, init = {}) => {
     const method = init.method || 'GET'; calls.push({ url, method });
     if (options.failed || (options.failWrites && method !== 'GET')) return { ok: false, status: 503 };
     const parts = new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -73,7 +75,7 @@ test('database failure cannot become a successful login', async () => {
 function memberContext(response = { ok: false, data: { success: false, message: 'Sai thông tin' } }, tokenStorage = new Map()) {
   const elements = new Map(); const storage = new Map([['mb_member_session', JSON.stringify(account)]]);
   const getElementById = id => { if (!elements.has(id)) elements.set(id, { value: '', style: {}, children: [], replaceChildren(...items) { this.children = items; }, append(...items) { this.children.push(...items); }, addEventListener(event, callback) { this[event] = callback; } }); return elements.get(id); };
-  const context = vm.createContext({ document: { getElementById, createElement: tag => ({ tag, style: {}, children: [], append(...items) { this.children.push(...items); } }) }, window: { addEventListener() {} }, sessionStorage: { getItem: key => tokenStorage.get(key), setItem: (key, value) => tokenStorage.set(key, value), removeItem: key => tokenStorage.delete(key) }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
+  const context = vm.createContext({ document: { getElementById, querySelectorAll:()=>[], createElement: tag => ({ tag, style: {}, children: [], append(...items) { this.children.push(...items); } }) }, window: { addEventListener() {} }, sessionStorage: { getItem: key => tokenStorage.get(key), setItem: (key, value) => tokenStorage.set(key, value), removeItem: key => tokenStorage.delete(key) }, localStorage: { getItem: key => storage.get(key), removeItem: key => storage.delete(key), setItem: (key, value) => storage.set(key, value) }, fetch: async () => ({ ok: response.ok, json: async () => response.data }), console });
   new vm.Script(memberSource).runInContext(context);
   return { context, getElementById, storage, tokenStorage };
 }
@@ -163,28 +165,8 @@ test('history and transfer reject requests targeting a different account', async
   const transfer = await invoke(apiContext(transferSource, db), { sender_account: 'bob', amount: 1, pin: '001234' }, {}, headers);
   assert.equal(transfer.statusCode, 401); assert.equal(db.bob.balance, 500);
 });
-test('admin page offers independent accounts without activation', async () => {
-  const html = await fs.readFile(new URL('../admin.html', import.meta.url), 'utf8');
-  assert.equal(/setActiveAccount|check-set-active|Dự Phòng|Kích hoạt/.test(html), false);
-});
 
-const dispatchSource = await sourceFor('api/dispatch.js');
-test('admin create and update keep accounts and balances separate', async () => {
-  const db = defaultDb(); const headers = { 'x-admin-key': '2009' };
-  const create = await invoke(apiContext(dispatchSource, db), { action: 'save_account', username: 'charlie', accountNumber: '333', password: '123456', otp: '000123', balance: 0, customerName: 'CHARLIE' }, {}, headers);
-  assert.equal(create.statusCode, 200); assert.equal(db.charlie.MK, '123456'); assert.equal(db.charlie.OTP, '000123'); assert.equal(db.charlie.balance, 0); assert.equal(db.charlie.recipients, undefined);
-  const update = await invoke(apiContext(dispatchSource, db), { action: 'update_balance', accountNumber: 'bob', balance: 100 }, {}, headers);
-  assert.equal(update.statusCode, 200); assert.equal(db.bob.balance, 100); assert.equal(db.alice.balance, 0); assert.equal(db.mbbank.active_account, 'bob'); assert.equal(db.balance, undefined); assert.equal(db.mbbank.balance, undefined);
-});
-test('shared activation action is no longer available', async () => {
-  const db = defaultDb();
-  const result = await invoke(apiContext(dispatchSource, db), { action: 'set_active', accountNumber: 'alice' }, {}, { 'x-admin-key': '2009' });
-  assert.equal(result.statusCode, 400); assert.equal(db.mbbank.active_account, 'bob');
-});
-test('account list requires the admin key', async () => {
-  const result = await invoke(apiContext(dispatchSource, defaultDb()), {}, {}, {}, 'GET');
-  assert.equal(result.statusCode, 401); assert.equal(result.data.accounts, undefined);
-});
+
 
 test('logout clears the previous account log and balance comparison', () => {
   const { context, getElementById } = memberContext();
@@ -311,11 +293,6 @@ test('negative and fractional amounts cannot alter a balance', async () => {
     assert.equal(result.statusCode, 400); assert.equal(db.alice.balance, 1000);
   }
 });
-test('new account cannot reuse an existing account number', async () => {
-  const db = defaultDb();
-  const result = await invoke(apiContext(dispatchSource, db), { action: 'save_account', username: 'charlie', accountNumber: '123456', password: '123456', otp: '000123', balance: 0 }, {}, { 'x-admin-key': '2009' });
-  assert.equal(result.statusCode, 409); assert.equal(db.charlie, undefined);
-});
 
 // App/web simulator balance synchronization regressions.
 test('receiver account_number is not treated as the authenticated sender', async () => {
@@ -325,30 +302,6 @@ test('receiver account_number is not treated as the authenticated sender', async
   assert.equal(result.statusCode, 200); assert.equal(result.data.balance, 900);
   assert.equal(db.alice.balance, 900); assert.equal(db.bob.balance, 500);
   assert.equal(result.data.simulation, true); assert.ok(result.data.notice.includes('KHÔNG PHẢI TIỀN THẬT'));
-});
-test('admin deposit is returned by the same app account API and history', async () => {
-  const db = defaultDb();
-  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
-  const headers = { authorization: 'Bearer ' + login.data.token };
-  const deposit = await invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: '123456', amount: 250 }, {}, { 'x-admin-key': '2009' });
-  assert.equal(deposit.statusCode, 200); assert.equal(deposit.data.newBalance, 250);
-  const profile = await invoke(apiContext(bankSource, db), {}, {}, headers, 'GET');
-  assert.equal(profile.data.account.balance, 250); assert.equal(db.bob.balance, 500);
-  const history = await invoke(apiContext(txSource, db), {}, {}, headers, 'GET');
-  assert.equal(history.data.transactions.length, 1); assert.equal(history.data.transactions[0].amount, 250);
-  assert.ok(history.data.transactions[0].description.includes('KHÔNG PHẢI TIỀN THẬT'));
-  assert.equal(db.alice.available_balance, 250); assert.equal(db.alice.TIEN, 250);
-});
-test('simultaneous app debit and admin deposit preserve both balance changes and records', async () => {
-  const db = defaultDb(); db.alice.balance = 1000;
-  const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
-  const [debit, deposit] = await Promise.all([
-    invoke(apiContext(transferSource, db), { account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token }),
-    invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: 'alice', amount: 250 }, {}, { 'x-admin-key': '2009' })
-  ]);
-  assert.equal(debit.statusCode, 200); assert.equal(deposit.statusCode, 200);
-  assert.equal(db.alice.balance, 1150); assert.equal(db.alice.TIEN, 1150);
-  assert.equal(Object.values(db.alice.transactions).length, 2); assert.equal(db.bob.balance, 500);
 });
 test('concurrent debits cannot spend the same balance twice', async () => {
   const db = defaultDb(); db.alice.balance = 100;
@@ -362,11 +315,6 @@ test('missing ETag refuses a balance write instead of overwriting another update
   const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
   const result = await invoke(apiContext(transferSource, db, { noEtag: true }), { account_number: '0777', amount: 100, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
   assert.equal(result.statusCode, 503); assert.equal(db.alice.balance, 1000); assert.equal(db.alice.transactions, undefined);
-});
-test('admin deposit rejects overflow without changing the account', async () => {
-  const db = defaultDb(); db.alice.balance = Number.MAX_SAFE_INTEGER;
-  const result = await invoke(apiContext(dispatchSource, db), { action: 'deposit', accountNumber: 'alice', amount: 1 }, {}, { 'x-admin-key': '2009' });
-  assert.equal(result.statusCode, 400); assert.equal(db.alice.balance, Number.MAX_SAFE_INTEGER);
 });
 test('GET cannot cause an app balance mutation', async () => {
   const db = defaultDb();
@@ -396,14 +344,14 @@ test('successful login persists only its token for reload', async () => {
   getElementById('login-user').value = 'alice'; getElementById('login-pass').value = 'Correct Pass';
   await getElementById('member-login-form').submit({ preventDefault() {} });
   assert.equal(tokenStorage.get(persistedTokenKey), 'session-a');
-  assert.equal(tokenStorage.size, 1); assert.equal(storage.has('mb_member_session'), false);
+  assert.equal(tokenStorage.size, 2); assert.equal(tokenStorage.get('portal_mode_v1'),'mb'); assert.equal(storage.has('mb_member_session'), false);
   assert.equal(vm.runInContext('currentSession.token', context), 'session-a');
 });
 test('reload validates saved token and displays fresh API balance', async () => {
   const { context, getElementById, tokenStorage } = restoreContext(); let requested;
   context.fetch = async (url, options) => { requested = { url, options }; return { ok: true, status: 200, json: async () => ({ success: true, account: { username: 'alice', accountNumber: '123456', balance: 321 } }) }; };
   await vm.runInContext('checkSession()', context);
-  assert.equal(requested.url, '/api/app/user-bank-account'); assert.equal(requested.options.headers.Authorization, 'Bearer session-a');
+  assert.equal(requested.url, '/portal/mb/api/app/user-bank-account'); assert.equal(requested.options.headers.Authorization, 'Bearer session-a');
   assert.equal(getElementById('portal-view').style.display, 'flex');
   assert.equal(getElementById('stat-bal').textContent, '321 VND');
   assert.equal(vm.runInContext('currentSession.balance', context), 321);
@@ -456,14 +404,14 @@ for (const [initial, amount, expected] of [[500000000, 200000000, 300000000], [5
   test('confirmed native notification uses committed ending balance ' + expected, async () => {
     const db = defaultDb(); db.alice.balance = initial;
     const login = await invoke(apiContext(loginSource, db), { username: 'alice', password: 'Correct Pass' });
-    const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount, pin: '001234' }, {}, { authorization: 'Bearer ' + login.data.token });
+    const result = await invoke(apiContext(transferSource, db), { account_number: '0777', amount, pin: '001234', note: 'Noi dung thu nghiem' }, {}, { authorization: 'Bearer ' + login.data.token });
     assert.equal(result.statusCode, 200);
     const event = result.data.data.account_info;
     assert.equal(event.balance, expected); assert.equal(event.account_balance, expected); assert.equal(event.new_balance, expected);
     assert.equal(event.balance, db.alice.balance); assert.equal(event.amount, amount);
     assert.equal(event.type, 'OUT'); assert.equal(event.is_income, false); assert.equal(event.targetAccount, '123456');
     assert.equal(event.id, result.data.transaction_id); assert.equal(event.simulation, true);
-    assert.ok(event.description.includes('KHÔNG PHẢI TIỀN THẬT'));
+    assert.equal(event.description, 'Noi dung thu nghiem'); assert.ok(event.notice.includes('KHÔNG PHẢI TIỀN THẬT'));
   });
 }
 test('failed commit never returns a confirmed notification payload', async () => {
@@ -741,8 +689,3 @@ test('failed lookup never returns an error sentence as a beneficiary name',async
  }
 });
 
-test('admin delete removes legacy aliases of the selected bank without deleting another bank',async()=>{
- const db=defaultDb();db.alice.recipients={ICB_00777:{accountNumber:'00777',bankCode:'ICB',customerName:'OLD CTG'},VCB_00777:{accountNumber:'00777',bankCode:'VCB',customerName:'KEEP VCB'}};
- const r=await invoke(apiContext(dispatchSource,db),{action:'delete_recipient',owner:'alice',recipientNumber:'00777',bankCode:'VietinBank'},{},{'x-admin-key':'2009'});
- assert.equal(r.data.success,true);assert.equal(db.alice.recipients.ICB_00777,undefined);assert.ok(db.alice.recipients.VCB_00777);
-});

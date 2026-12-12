@@ -1,6 +1,6 @@
+import { databaseBase, databaseFetch } from '../../lib/database.js';
 import { findBank } from '../../lib/banks.js';
 import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
-const BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
@@ -23,7 +23,7 @@ export default async function handler(req, res) {
         return target === number && findBank(item?.bankCode || 'MB')?.code === bank;
       }).map(([key])=>key);
       for(const key of keys) {
-        const deleted=await fetch(BASE+'/'+encodeURIComponent(account._folder)+'/recipients/'+encodeURIComponent(key)+'.json',{method:'DELETE'});
+        const deleted=await databaseFetch(databaseBase()+'/'+encodeURIComponent(account._folder)+'/recipients/'+encodeURIComponent(key)+'.json',{method:'DELETE'});
         if(!deleted.ok)throw new Error('Không xóa được danh bạ');
       }
       return res.status(200).json({success:true});
@@ -35,7 +35,7 @@ export default async function handler(req, res) {
       if (Object.values(account.recipients || {}).some(item => item?.qrAlias === qrAlias && String(item.accountNumber) !== number)) return res.status(409).json({success:false,message:'QR này đã liên kết STK khác trong danh bạ. Xóa liên kết cũ trước khi lưu.'});
       recipient.qrAlias = qrAlias;
     }
-    const response = await fetch(BASE + '/' + encodeURIComponent(account._folder) + '/recipients/' + bank + '_' + number + '.json', {
+    const response = await databaseFetch(databaseBase() + '/' + encodeURIComponent(account._folder) + '/recipients/' + bank + '_' + number + '.json', {
       method: req.method, headers: { 'Content-Type': 'application/json' }, body: req.method === 'PUT' ? JSON.stringify(recipient) : undefined
     });
     if (!response.ok) throw new Error('Không lưu được danh bạ');

@@ -1,3 +1,4 @@
+import { databaseBase, databaseFetch } from '../../lib/database.js';
 import { attachLookupDiagnostics } from '../../lib/lookup-diagnostics.js';
 import { findBank } from '../../lib/banks.js';
 import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
@@ -7,11 +8,9 @@ import { authenticatedAccount, loadAccounts } from '../../lib/session.js';
  * Tra cứu 100% qua Firebase Realtime Database (không dùng dữ liệu ảo)
  */
 
-const FIREBASE_BASE = 'https://sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app';
-const FIREBASE_URL = `${FIREBASE_BASE}/mbbank`;
 
 async function lookupFirebaseRecipient(query, bankCode, owner) {
-  const response = await fetch(FIREBASE_BASE + '/.json?ts=' + Date.now(), { cache: 'no-store' });
+  const response = await databaseFetch(databaseBase() + '/.json?ts=' + Date.now(), { cache: 'no-store' });
   if (!response.ok) throw new Error('Không tải được danh bạ');
   const root = (await response.json()) || {};
   const folder = String(owner || '').trim();

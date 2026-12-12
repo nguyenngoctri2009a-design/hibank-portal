@@ -1,24 +1,12 @@
+import {withDatabase} from './database-fixture.mjs';
+import {withBank} from '../lib/database.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import handler from '../lib/vcb.js';
 import { createVietQR, decodeVietQR } from '../lib/vietqr.js';
-const base = () => ({ alice: { TK:'alice', MK:'Alice Pass', STK:'0123456', phone:'0901234567', customerName:'ALICE', balance:1000, OTP:'123456', recipients:{ vcb:{ bankCode:'VCB', accountNumber:'1065690104', customerName:'TRI' } } }, bob: { TK:'bob', MK:'Bob Pass', STK:'9999', customerName:'BOB', balance:250, OTP:'654321' } });
-async function withDb(fn) {
- const db=base(), previous=globalThis.fetch;
- globalThis.fetch=async(url, init={})=>{
-  const u=new URL(url); assert.equal(u.hostname,'sfsdfsf-c4c13-default-rtdb.asia-southeast1.firebasedatabase.app');
-  const parts=u.pathname.replace(/\.json$/,'').split('/').filter(Boolean).map(decodeURIComponent), method=init.method||'GET';
-  let parent=db; for(const p of parts.slice(0,-1)){ if(method!=='GET') parent[p]||={}; parent=parent?.[p]; }
-  const key=parts.at(-1), snapshot=structuredClone(parts.length?parent?.[key]??null:db);
-  const version='"'+createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')+'"';
-  if(init.headers?.['if-match']&&init.headers['if-match']!==version)return {ok:false,status:412};
-  if(method==='PUT')parent[key]=JSON.parse(init.body);
-  if(method==='DELETE')delete parent[key];
-  return {ok:true,status:200,headers:{get:n=>n.toLowerCase()==='etag'?version:null},json:async()=>snapshot};
- };
- try { await fn(db); } finally { globalThis.fetch=previous; }
-}
+const base = () => ({ alice: { active:true,activationCreditTotal:1,TK:'alice', MK:'Alice Pass', STK:'0123456', phone:'0901234567', customerName:'ALICE', balance:1000, OTP:'123456', recipients:{ vcb:{ bankCode:'VCB', accountNumber:'1065690104', customerName:'TRI' } } }, bob: { active:true,activationCreditTotal:1,TK:'bob', MK:'Bob Pass', STK:'9999', customerName:'BOB', balance:250, OTP:'654321' } });
+async function withDb(fn) { return withDatabase(db=>withBank('vcb',()=>fn(db.vcb)),{mb:{},vcb:base()}); }
 async function invoke(route, {body={},token='',method='GET',query={}}={}) {
  const res={headers:{},setHeader(k,v){this.headers[k]=v;},status(s){this.statusCode=s;return this;},json(p){this.data=p;return this;},end(){return this;}};
  const req=Object.assign(Object.create({headers:{authorization:token?'Bearer '+token:''}}),{url:'/vcb/'+route,method,body,query:{vcbRoute:route,...query}});
