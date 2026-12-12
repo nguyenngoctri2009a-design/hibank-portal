@@ -1,29 +1,42 @@
-CẤU HÌNH MB / VCB — MÔ PHỎNG
+CẤU HÌNH FIREBASE KHÔNG CẦN KHÓA JSON — OIDC
 
-Firebase dùng cho bản mới:
-https://looo-9a595-default-rtdb.asia-southeast1.firebasedatabase.app
-Dữ liệu MB nằm dưới /mb; VCB nằm dưới /vcb.
-Không nhập dữ liệu tài khoản thật. Không sao chép dữ liệu cũ tự động.
+Project: looo-9a595. Dữ liệu MB: /mb. Dữ liệu VCB: /vcb.
+Nếu Firebase báo Key creation is not allowed, dùng OIDC dưới đây.
+Không cần thay chính sách chặn tạo khóa của tổ chức.
 
-1. Firebase project looo-9a595 > Project settings > Service accounts:
-   Tạo hoặc dùng tài khoản dịch vụ được cấp quyền Realtime Database của project này.
-   Người quản trị tự tạo/tải khóa JSON và giữ kín khóa.
-2. Vercel project hibank-portal > Settings > Environment Variables:
-   FIREBASE_SERVICE_ACCOUNT_JSON = toàn bộ JSON của tài khoản dịch vụ.
-   ADMIN_KEY = khóa quản trị riêng, dài ít nhất 12 ký tự.
-   Cấu hình cho Production và Preview nếu muốn kiểm tra bản xem trước.
-   Không đưa các giá trị này vào GitHub hoặc gửi vào chat.
-3. Firebase > Realtime Database > Rules:
-   Dùng nội dung trong database.rules.json: .read=false, .write=false.
-   API truy cập bằng danh tính máy chủ; trình duyệt và app chỉ gọi API.
-4. Redeploy bản xem trước, kiểm tra đăng ký + nhập code trên web + đăng nhập app.
-   Sau khi kiểm tra thành công mới đưa nhánh này lên Production.
+1. Google Cloud > IAM & Admin > Workload Identity Federation:
+   Tạo pool ID vercel, provider ID vercel, loại OpenID Connect.
+   Issuer URL: sao chép đúng issuer OIDC của project hibank-portal trên Vercel.
+   Với chế độ Team, issuer có dạng https://oidc.vercel.com/TEAM_SLUG.
+   Allowed audience: https://vercel.com/TEAM_SLUG.
+   google.subject = assertion.sub.
+   Giới hạn điều kiện provider cho đúng subject production của project:
+   assertion.sub == 'owner:TEAM_SLUG:project:hibank-portal:environment:production'
+   Thay TEAM_SLUG bằng slug thật trong thiết lập OIDC Vercel.
+2. Tạo tài khoản dịch vụ riêng portal-api ở project looo-9a595.
+   Chỉ cấp quyền Firebase Realtime Database Admin (roles/firebasedatabase.admin).
+   Cho principal production ở pool trên dùng tài khoản dịch vụ qua role
+   Workload Identity User (roles/iam.workloadIdentityUser).
+   Principal dạng:
+   principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/vercel/subject/owner:TEAM_SLUG:project:hibank-portal:environment:production
+   Không cấp quyền cho mọi project, mọi pool hoặc toàn bộ Preview.
+3. Vercel > hibank-portal > Environment Variables > Production:
+   GCP_PROJECT_NUMBER = số project looo-9a595
+   GCP_WORKLOAD_IDENTITY_POOL_ID = vercel
+   GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID = vercel
+   GCP_SERVICE_ACCOUNT_EMAIL = email tài khoản portal-api của project này
+   ADMIN_KEY = khóa quản trị riêng, tối thiểu 12 ký tự; chỉ người quản trị tự nhập.
+   Không cần FIREBASE_SERVICE_ACCOUNT_JSON với cách OIDC.
+4. Firebase > Realtime Database > Rules: áp dụng database.rules.json
+   (.read=false và .write=false). App/trình duyệt chỉ gọi API.
+5. Sau khi cấu hình quyền xong, triển khai nhánh customer-code-activation-mb-vcb
+   lên Production và kiểm tra thật. Preview chỉ dùng để build/kiểm tra giao diện;
+   không tự cấp Preview quyền truy cập dữ liệu Production.
 
-QUY TRÌNH:
-- Khách chọn MB hoặc VCB, tự đặt TK, MK, STK, tên, OTP và PIN.
-- Chưa kích hoạt vẫn đăng nhập web được, chỉ xem hồ sơ và nhập code.
-- Admin chỉ tạo key tiền cho một chế độ và số tiền nguyên dương.
-- Khách nhập code trong trang tài khoản web: cộng tiền và kích hoạt app.
-- Key chỉ dùng một lần. Key MB không dùng cho VCB và ngược lại.
-- App chỉ đăng nhập được sau khi đã đổi key thành công.
-- Nội dung giao dịch nạp là Nạp tiền bằng mã. Thanh vàng mô phỏng luôn hiển thị.
+Mã nguồn chỉ đổi token OIDC lấy token Google ngắn hạn trong RAM, không ghi token
+ra file. Google vẫn kiểm tra issuer, audience, subject và quyền IAM đã cấp.
+
+Khách tự đăng ký MB/VCB và đăng nhập web trước kích hoạt. Trong tài khoản web,
+khách nhập code tiền do admin tạo. Chỉ sau đó mới đăng nhập được app.
+Key dùng một lần, ràng buộc chế độ và cộng tiền cùng lịch sử trong một cập nhật.
+Nội dung nạp: Nạp tiền bằng mã. Thanh vàng mô phỏng được giữ.
