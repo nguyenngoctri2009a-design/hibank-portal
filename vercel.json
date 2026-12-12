@@ -53,7 +53,7 @@
     },
     {
       "source": "/member",
-      "destination": "/index.html"
+      "destination": "/"
     },
     {
       "source": "/login",

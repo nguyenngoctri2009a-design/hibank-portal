@@ -27,3 +27,11 @@ test('registration goes to the sign-in page without retaining a password or PIN'
  const p=page(true,{ok:true,data:{success:true,username:'alice'}});for(const [id,value]of Object.entries({'reg-user':'alice','reg-pass':'Secret password','reg-name':'ALICE','reg-acc':'00123456','reg-phone':'','reg-pin':'123456'}))p.get(id).value=value;
  await p.submit();assert.deepEqual(p.navigation,['/dang-nhap']);assert.equal(p.storage.get('hi_registered_username'),'alice');assert.equal(p.get('reg-pass').value,'');assert.equal(p.get('reg-pin').value,'');assert.equal(JSON.stringify([...p.storage]).includes('123456'),false);assert.equal(p.requests[0].body.action,'register');
 });
+
+test('member route targets the deployed root page with clean URLs enabled', async()=>{
+ const config=JSON.parse(await fs.readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+ assert.equal(config.cleanUrls,true);
+ assert.equal(config.rewrites.find(route=>route.source==='/member')?.destination,'/');
+ const home=await fs.readFile(new URL('../index.html',import.meta.url),'utf8');
+ assert.ok(home.includes('id="portal-view"'));
+});
