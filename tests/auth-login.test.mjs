@@ -322,9 +322,10 @@ test('GET cannot cause an app balance mutation', async () => {
   assert.equal(result.statusCode, 405); assert.equal(result.calls.length, 0);
 });
 test('member and admin pages visibly disclose simulated money', async () => {
-  for (const page of ['index.html','admin.html']) {
+  for (const page of ['index.html','admin.html','dang-nhap.html','dang-ky.html']) {
     const html = await fs.readFile(new URL('../' + page, import.meta.url), 'utf8');
-    assert.ok(html.includes('MÔ PHỎNG — KHÔNG PHẢI TIỀN THẬT'));
+    assert.match(html, /class="simulation-notice"[^>]*>HI BANK <span>DEMO<\/span><\/div>/);
+    assert.ok(html.includes('aria-label="HI BANK DEMO — không phải tiền thật"'));
     assert.ok(html.includes('simulation-notice'));
   }
 });
