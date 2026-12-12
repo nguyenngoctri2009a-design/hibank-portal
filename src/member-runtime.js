@@ -76,11 +76,13 @@ const logBox = document.getElementById('pipeline-log');
     }
 
     function showLoginView() {
+      closeMemberAuth(false);
       document.getElementById('login-view').style.display = 'flex';
       document.getElementById('portal-view').style.display = 'none';
     }
 
     function showPortalView(refreshProfile = true) {
+      closeMemberAuth(false);
       document.getElementById('login-view').style.display = 'none';
       document.getElementById('portal-view').style.display = 'flex';
       if (refreshProfile) loadUserAccount();
@@ -386,7 +388,7 @@ const logBox = document.getElementById('pipeline-log');
         } catch { /* A QR may contain a name hint even when lookup is unavailable. */ }
         if (!isCurrentSession(token) || request !== qrImportRequest) return;
         status.textContent=decoded.qrAlias ? 'Đã đọc QR MB và phần chữ trên ảnh. Kiểm tra STK, tên rồi bấm Lưu người nhận để liên kết mã QR.' : found ? 'Đã điền ngân hàng, STK và tên trong danh bạ của bạn. Kiểm tra rồi bấm Lưu người nhận.' : decoded.nameHint ? 'Đã điền tên ghi trong QR. Hãy kiểm tra tên, ngân hàng và STK rồi bấm Lưu người nhận.' : 'Đã điền ngân hàng và STK. QR không chứa tên; nhập tên người nhận rồi bấm Lưu người nhận.';
-        
+
       } catch(error) {
         if(isCurrentSession(token) && request===qrImportRequest)status.textContent=error.message || 'Không đọc được ảnh QR.';
       } finally {
@@ -564,6 +566,7 @@ const logBox = document.getElementById('pipeline-log');
       }, 2500);
     });
 
+if(typeof document.querySelectorAll==='function'){
 function showAuthView(name) { for(const key of ['login','register','activate']) {const view=document.getElementById('auth-'+key+'-view');if(view)view.hidden=key!==name;}for(const button of document.querySelectorAll('[data-auth-view]'))button.setAttribute('aria-pressed',String(button.dataset.authView===name)); }
 for(const button of document.querySelectorAll('[data-auth-view]'))button.addEventListener('click',()=>showAuthView(button.dataset.authView));
 showAuthView('login');
@@ -578,3 +581,17 @@ document.getElementById('account-code-form')?.addEventListener('submit',async ev
  try{const response=await fetch('/api/dispatch',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'redeem',bank,activationCode:input.value})});const data=await response.json();if(!isCurrentSession(token)||portalMode!==bank)return;if(!response.ok||!data.success)throw new Error(data.message||'Code không hợp lệ');input.value='';result.textContent='Đã cộng '+Number(data.creditedAmount).toLocaleString('vi-VN')+' VND. Tài khoản đã kích hoạt.';await loadUserAccount();if(isCurrentSession(token)){loadRecipientsList();loadTransactions();}}
  catch(error){if(isCurrentSession(token))result.textContent=error.message;}finally{button.disabled=false;}
 });
+
+let authReturnFocus=null,authBodyOverflow='';
+function syncAuthBank(){const bank=document.getElementById('login-bank')?.value==='vcb'?'vcb':'mb';const badge=document.getElementById('auth-bank-badge');if(badge){const source=typeof document.querySelector==='function'?document.querySelector('.bank-mode-field .mode-icon-'+bank+' .bank-app-icon'):null;const label=document.createElement('span');label.textContent=bank==='vcb'?'Vietcombank':'MB Bank';badge.replaceChildren(...(source?[source.cloneNode(true)]:[]),label);}if(typeof refreshBankModeFields==='function')refreshBankModeFields();}
+function openMemberAuth(view='login',bank){const modal=document.getElementById('member-auth-modal');if(!modal)return;authReturnFocus=document.activeElement;if(modal.hidden)authBodyOverflow=document.body.style.overflow;const chosen=bank||(document.getElementById('login-bank').value==='vcb'?'vcb':'mb');document.getElementById('reg-bank').value=chosen;setPortalMode(chosen);showAuthView(view);syncAuthBank();modal.hidden=false;document.body.style.overflow='hidden';modal.querySelector('.auth-sheet').focus();}
+function closeMemberAuth(restore=true){const modal=document.getElementById('member-auth-modal');if(!modal||modal.hidden!==false)return;modal.hidden=true;if(document.body)document.body.style.overflow=authBodyOverflow;if(restore&&authReturnFocus?.isConnected)authReturnFocus.focus();}
+for(const button of document.querySelectorAll('[data-open-bank]'))button.addEventListener('click',()=>openMemberAuth('register',button.dataset.openBank));
+for(const button of document.querySelectorAll('[data-open-auth]'))button.addEventListener('click',()=>openMemberAuth(button.dataset.openAuth));
+for(const button of document.querySelectorAll('[data-home-banks]'))button.addEventListener('click',()=>{closeMemberAuth();window.scrollTo({top:0,behavior:'smooth'});});
+document.getElementById('close-member-auth')?.addEventListener('click',()=>closeMemberAuth());
+document.getElementById('member-auth-modal')?.addEventListener('click',event=>{if(event.target===event.currentTarget)closeMemberAuth();});
+for(const id of ['reg-bank','login-bank'])document.getElementById(id)?.addEventListener('change',event=>{const bank=event.target.value;document.getElementById('reg-bank').value=bank;setPortalMode(bank);syncAuthBank();});
+if(typeof document.addEventListener==='function')document.addEventListener('keydown',event=>{const modal=document.getElementById('member-auth-modal');if(!modal||modal.hidden)return;if(event.key==='Escape'){event.preventDefault();closeMemberAuth();}if(event.key==='Tab'){const controls=Array.from(modal.querySelectorAll('button,input,select,[tabindex="0"]')).filter(el=>!el.disabled&&el.getClientRects().length);const first=controls[0],last=controls.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===modal.querySelector('.auth-sheet'))){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}});
+syncAuthBank();
+}

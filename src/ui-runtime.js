@@ -1,3 +1,4 @@
+function refreshBankModeFields(){for(const field of document.querySelectorAll('[data-mode-field]')){const select=field.querySelector('select'),vcb=select.value==='vcb';field.querySelector('.mode-icon-mb').hidden=vcb;field.querySelector('.mode-icon-vcb').hidden=!vcb;}}
 function activateWorkspaceTab(workspace, key, focus = false) {
   const buttons = Array.from(workspace.querySelectorAll('[role="tab"]'));
   const selected = buttons.find(button => button.dataset.tab === key) || buttons[0];
@@ -10,6 +11,8 @@ function activateWorkspaceTab(workspace, key, focus = false) {
   if (focus) selected.focus();
 }
 window.addEventListener('DOMContentLoaded', () => {
+  refreshBankModeFields();
+  for(const select of document.querySelectorAll('[data-mode-field] select'))select.addEventListener('change',refreshBankModeFields);
   for (const workspace of document.querySelectorAll('.workspace')) {
     for (const button of workspace.querySelectorAll('[data-tab]')) {
       button.addEventListener('click', () => activateWorkspaceTab(workspace, button.dataset.tab));
