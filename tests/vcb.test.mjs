@@ -21,7 +21,8 @@ async function withDb(fn) {
 }
 async function invoke(route, {body={},token='',method='GET',query={}}={}) {
  const res={headers:{},setHeader(k,v){this.headers[k]=v;},status(s){this.statusCode=s;return this;},json(p){this.data=p;return this;},end(){return this;}};
- await handler({url:'/vcb/'+route,method,body,query:{vcbRoute:route,...query},headers:{authorization:token?'Bearer '+token:''}},res);return res;
+ const req=Object.assign(Object.create({headers:{authorization:token?'Bearer '+token:''}}),{url:'/vcb/'+route,method,body,query:{vcbRoute:route,...query}});
+ await handler(req,res);return res;
 }
 const login=async(name)=>invoke('api/auth/login',{method:'POST',body:{phone:name,password:name==='alice'?'Alice Pass':'Bob Pass',type:'VCB'}});
 test('VCB API uses isolated live accounts, not a shared activation or profile file',()=>withDb(async db=>{
