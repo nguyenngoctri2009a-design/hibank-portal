@@ -116,3 +116,13 @@ button.t1-btn:disabled{opacity:.5;transform:none;box-shadow:inset 0 1px 1px #fff
 .hi-brand-image{display:block;width:100%;height:100%;object-fit:contain}
 
 @media(max-width:850px){#portal-view .tab-nav{grid-template-columns:repeat(5,minmax(0,1fr))}#portal-view .tab-nav button{min-width:0}#portal-view .tab-nav button span{white-space:nowrap}}
+
+/* User-provided pearl background for the account balance card. */
+.balance-card{background:transparent url("/balance-card-pearl.png") center/100% 100% no-repeat;border:0;box-shadow:none;color:#263d64;padding:32px;isolation:isolate}
+.balance-card::before,.balance-card::after{display:none}
+.balance-card .balance-caption,.balance-card .balance-foot,.balance-card small{color:#61718d}
+.balance-card>strong{color:#213b66}
+.balance-card .balance-foot b{color:#435a7c}
+.balance-card .balance-actions .t1-btn{background:#ffffffc9;border-color:#d8dcea;color:#315cba;box-shadow:0 2px 5px #54587908}
+.balance-card .balance-actions .t1-btn:hover{background:#fff;border-color:#b6c8e8}
+@media(max-width:600px){.balance-card{padding:27px 25px;min-height:280px}}
